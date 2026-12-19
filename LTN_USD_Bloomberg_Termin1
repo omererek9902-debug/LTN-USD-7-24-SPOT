@@ -1,0 +1,1278 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LTNUSD Curncy &lt;GO&gt; | Bloomberg Professional Terminal</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" crossorigin="anonymous"></script>
+    <!-- Google Fonts: Roboto Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+    <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        mono: ['"Roboto Mono"', 'Consolas', '"Courier New"', 'monospace'],
+                    },
+                    colors: {
+                        bbg: {
+                            black: '#000000',
+                            panel: '#0b0d10',
+                            surface: '#111418',
+                            border: '#262a30',
+                            amber: '#ff9900',
+                            amberLight: '#ffb000',
+                            green: '#00d26a',
+                            red: '#ff3b30',
+                            cyan: '#00b8ff',
+                            muted: '#7a828e'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        * { box-sizing: border-box; }
+        html, body {
+            background-color: #05070a;
+            background-image:
+                radial-gradient(circle at 12% 0%, rgba(255, 153, 0, 0.08), transparent 36%),
+                radial-gradient(circle at 88% 8%, rgba(0, 184, 255, 0.06), transparent 34%);
+            color: #e5e7eb;
+            font-family: 'Roboto Mono', Consolas, 'Courier New', monospace;
+            font-size: 12px;
+            line-height: 1.4;
+            margin: 0;
+            padding: 0;
+            overflow-x: hidden;
+        }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #07090d; }
+        ::-webkit-scrollbar-thumb { background: #262c36; border-radius: 999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #ff9900; }
+
+        @keyframes bbgFlashUp {
+            0% { background-color: rgba(0, 210, 106, 0.28); color: #3dff9c; box-shadow: 0 0 18px rgba(0, 210, 106, 0.22); }
+            100% { background-color: transparent; color: #ff9900; box-shadow: none; }
+        }
+        @keyframes bbgFlashDown {
+            0% { background-color: rgba(255, 59, 48, 0.28); color: #ff7970; box-shadow: 0 0 18px rgba(255, 59, 48, 0.22); }
+            100% { background-color: transparent; color: #ff9900; box-shadow: none; }
+        }
+        .flash-up { animation: bbgFlashUp 0.45s ease-out; border-radius: 6px; }
+        .flash-down { animation: bbgFlashDown 0.45s ease-out; border-radius: 6px; }
+
+        @keyframes blink {
+            0%, 49% { opacity: 1; }
+            50%, 100% { opacity: 0; }
+        }
+        .cursor-blink { animation: blink 1s infinite; }
+
+        .terminal-card {
+            background: linear-gradient(180deg, rgba(16, 20, 27, 0.94) 0%, rgba(10, 12, 16, 0.98) 100%);
+            border: 1px solid rgba(56, 65, 80, 0.55);
+            border-radius: 10px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.03);
+            overflow: hidden;
+        }
+        .terminal-card-header {
+            background: linear-gradient(180deg, rgba(24, 29, 38, 0.92) 0%, rgba(16, 20, 26, 0.92) 100%);
+            border-bottom: 1px solid rgba(56, 65, 80, 0.5);
+        }
+
+        .ob-row { position: relative; z-index: 1; transition: background-color 0.12s ease; }
+        .ob-row:hover { background-color: rgba(255, 255, 255, 0.04); }
+        .ob-bar { position: absolute; top: 1px; bottom: 1px; right: 0; z-index: -1; border-radius: 3px 0 0 3px; transition: width 0.2s linear; }
+
+        @keyframes newsHighlight {
+            0% { background-color: rgba(255, 153, 0, 0.18); }
+            100% { background-color: transparent; }
+        }
+        .news-new { animation: newsHighlight 2.5s ease-out; }
+
+        .bbg-btn {
+            background: rgba(22, 27, 35, 0.95);
+            border: 1px solid rgba(64, 73, 88, 0.8);
+            border-radius: 6px;
+            color: #d1d5db;
+            padding: 4px 10px;
+            font-size: 11px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .bbg-btn:hover {
+            border-color: #ff9900;
+            color: #ffb000;
+            background: rgba(255, 153, 0, 0.08);
+        }
+        .bbg-btn.active {
+            background: linear-gradient(180deg, #ffab2e 0%, #ff8c00 100%);
+            border-color: #ff9900;
+            color: #05070a;
+            font-weight: 700;
+            box-shadow: 0 0 12px rgba(255, 153, 0, 0.28);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col text-gray-200 select-none sm:select-auto">
+
+    <!-- TOP BLOOMBERG COMMAND / FUNCTION BAR -->
+    <header class="bg-[#090c11]/90 backdrop-blur-md border-b border-bbg-border/80 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2.5 sticky top-0 z-50 shadow-lg shadow-black/40">
+        <div class="flex items-center gap-2.5 flex-wrap">
+            <div class="flex items-center gap-1.5 bg-gradient-to-b from-bbg-amberLight to-bbg-amber text-black font-bold px-2.5 py-1 rounded-md text-[11px] tracking-wider shadow-md shadow-bbg-amber/20">
+                <span>BLOOMBERG</span>
+            </div>
+            <div class="flex items-center bg-black/80 border border-bbg-amber/50 rounded-md px-2.5 py-1 text-[11px] shadow-inner">
+                <span class="text-bbg-amber font-bold">LTNUSD Curncy</span>
+                <span class="text-bbg-cyan ml-1.5 font-semibold">&lt;GO&gt;</span>
+                <span class="inline-block w-1.5 h-3 bg-bbg-amber ml-1.5 cursor-blink rounded-[1px]"></span>
+            </div>
+            <nav class="hidden md:flex items-center gap-1.5 text-[11px]">
+                <button onclick="downloadTerminalHtml()" class="bbg-btn !border-bbg-cyan/70 !text-bbg-cyan hover:!bg-bbg-cyan hover:!text-black font-bold">EXPORT &lt;HTML&gt;</button>
+            </nav>
+        </div>
+
+        <div class="flex items-center gap-3 text-[11px] bg-black/40 border border-bbg-border/60 rounded-lg px-3 py-1">
+            <div class="flex items-center gap-1.5">
+                <span id="apiStatusDot" class="w-2 h-2 rounded-full bg-bbg-amber"></span>
+                <span id="apiStatusText" class="text-bbg-amber font-semibold tracking-wide">API: INIT</span>
+            </div>
+            <div class="h-3.5 w-px bg-bbg-border/80"></div>
+            <div class="flex items-center gap-1.5">
+                <span id="feedStatusDot" class="w-2 h-2 rounded-full bg-bbg-green"></span>
+                <span id="feedStatusText" class="text-bbg-green font-semibold tracking-wide">FEED: 250ms</span>
+            </div>
+            <div class="h-3.5 w-px bg-bbg-border/80"></div>
+            <div class="flex items-center gap-1.5 text-bbg-cyan font-semibold tracking-wider">
+                <span id="liveClock">--:--:--.---</span>
+                <span id="liveTimezone" class="text-[10px] text-bbg-muted">GMT+1</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- MAIN TERMINAL GRID -->
+    <main class="flex-grow p-2 sm:p-3 flex flex-col gap-2.5 max-w-[1920px] w-full mx-auto">
+
+        <!-- KPI / QUOTE STRIP -->
+        <section class="terminal-card px-3.5 py-2.5 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-x-4 gap-y-2.5 items-center">
+            <div class="col-span-2 sm:col-span-2 lg:col-span-2 flex items-center gap-3 lg:border-r border-bbg-border/70 pr-3">
+                <div>
+                    <div class="text-[10px] text-bbg-muted uppercase tracking-wider flex items-center gap-1.5 mb-0.5">
+                        <span>LTN / USD SPOT</span>
+                        <span class="bg-bbg-amber/15 text-bbg-amber border border-bbg-amber/30 px-1.5 py-[1px] rounded text-[9px] font-bold">BGN</span>
+                    </div>
+                    <div class="flex items-baseline gap-2">
+                        <span id="spotPrice" class="text-2xl sm:text-3xl font-bold text-bbg-amber tracking-tight px-1.5 -ml-1.5">2.8363</span>
+                        <span id="spotArrow" class="text-sm font-bold text-bbg-green">▲</span>
+                    </div>
+                </div>
+                <div class="text-[11px] leading-tight">
+                    <div id="changeAbs" class="font-semibold text-bbg-green">+0.0000</div>
+                    <div id="changePct" class="text-bbg-muted">(+0.000%)</div>
+                </div>
+            </div>
+
+            <div class="flex flex-col">
+                <span class="text-[10px] text-bbg-muted uppercase tracking-wide">Best Bid</span>
+                <span id="kpiBid" class="text-sm font-bold text-bbg-green">2.8362</span>
+            </div>
+            <div class="flex flex-col">
+                <span class="text-[10px] text-bbg-muted uppercase tracking-wide">Best Ask</span>
+                <span id="kpiAsk" class="text-sm font-bold text-bbg-red">2.8364</span>
+            </div>
+            <div class="flex flex-col">
+                <span class="text-[10px] text-bbg-muted uppercase tracking-wide">Session High</span>
+                <span id="kpiHigh" class="text-sm font-semibold text-gray-100">2.8363</span>
+            </div>
+            <div class="flex flex-col">
+                <span class="text-[10px] text-bbg-muted uppercase tracking-wide">Session Low</span>
+                <span id="kpiLow" class="text-sm font-semibold text-gray-100">2.8363</span>
+            </div>
+            <div class="flex flex-col">
+                <span class="text-[10px] text-bbg-muted uppercase tracking-wide">Pricing Mode</span>
+                <span class="text-[11px] font-semibold text-bbg-cyan">TRUE NAV (NO BAND)</span>
+            </div>
+            <div class="flex flex-col">
+                <span class="text-[10px] text-bbg-muted uppercase tracking-wide">Tick / Rate</span>
+                <span id="kpiTickRate" class="text-[11px] font-semibold text-bbg-amber">#0 | 250ms</span>
+            </div>
+        </section>
+
+        <!-- MIDDLE ROW: CHART (LEFT) + ORDER BOOK (RIGHT) -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-2.5">
+
+            <!-- MAIN CHART PANEL -->
+            <div class="lg:col-span-8 terminal-card flex flex-col">
+                <div class="terminal-card-header px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2.5">
+                        <span class="text-bbg-amber font-bold text-[11px] uppercase tracking-wide">LTNUSD Curncy — Live NAV Chart</span>
+                        <div class="flex items-center gap-1 bg-black/50 p-0.5 rounded-md border border-bbg-border/60">
+                            <button id="btnModeLive" onclick="switchChartMode('live')" class="bbg-btn active !py-0.5 !px-2 !text-[10px]">LIVE</button>
+                            <button id="btnMode3h" onclick="switchChartMode('3h')" class="bbg-btn !py-0.5 !px-2 !text-[10px]">3H</button>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                        <button id="btnTogglePlay" onclick="togglePlay()" class="bbg-btn">PAUSE</button>
+                        <button onclick="resetFeed()" class="bbg-btn">RESET</button>
+                        <select id="intervalSelect" onchange="changeInterval(this.value)" class="bg-black/80 border border-bbg-border/80 rounded-md text-bbg-amber text-[11px] px-2 py-1 outline-none focus:border-bbg-amber cursor-pointer">
+                            <option value="250" selected>250ms</option>
+                            <option value="500">500ms</option>
+                            <option value="1000">1000ms</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="relative w-full h-[310px] sm:h-[360px] lg:h-[395px] bg-[#040608] p-2.5">
+                    <canvas id="fxChart"></canvas>
+                    <div id="connectionOverlay" class="hidden absolute inset-0 bg-black/85 backdrop-blur-sm flex flex-col items-center justify-center p-4 text-center z-20">
+                        <div class="border border-bbg-red/60 bg-[#140a0a]/95 rounded-xl px-5 py-4 max-w-md shadow-2xl">
+                            <div class="flex items-center justify-center gap-2 text-bbg-red font-bold text-xs tracking-widest uppercase mb-1.5">
+                                <span class="w-2.5 h-2.5 rounded-full bg-bbg-red animate-pulse"></span>
+                                <span id="overlayTitle">FEED HALTED — AWAITING DATA</span>
+                            </div>
+                            <p id="overlayDesc" class="text-[11px] text-gray-300 leading-relaxed mb-3">
+                                Chart paused for data integrity. Waiting for live quotes on all 6/6 underlyings (BTC, XAU, NVDA, ASML, OERL, LUNR).
+                            </p>
+                            <div class="text-[10px] font-bold text-bbg-amber tracking-wider" id="overlayCount">CONNECTED: 0 / 6 UNDERLYINGS</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-[#070a0f] border-t border-bbg-border/60 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] text-bbg-muted">
+                    <div class="flex items-center gap-3.5">
+                        <span class="flex items-center gap-1.5"><span class="w-3 h-0.5 bg-bbg-amber inline-block rounded"></span> TRUE NAV (USD)</span>
+                        <span class="flex items-center gap-1.5"><span class="w-3 border-t border-dashed border-bbg-cyan inline-block"></span> INITIAL NAV</span>
+                    </div>
+                    <span id="chartLastTs" class="text-bbg-cyan font-semibold">LAST: --:--:--</span>
+                </div>
+            </div>
+
+            <!-- LEVEL 2 ORDER BOOK / DOM -->
+            <div id="orderBookPanel" class="lg:col-span-4 terminal-card flex flex-col">
+                <div class="terminal-card-header px-3 py-2 flex items-center justify-between">
+                    <span class="text-bbg-amber font-bold text-[11px] uppercase tracking-wide">OMON — Level 2 Order Book</span>
+                    <span class="text-[10px] text-bbg-cyan bg-bbg-cyan/10 border border-bbg-cyan/25 px-1.5 py-0.5 rounded font-semibold">SIZE: $M</span>
+                </div>
+                <div class="grid grid-cols-3 text-[10px] text-bbg-muted uppercase px-3 py-1.5 border-b border-bbg-border/60 bg-[#070a0f]">
+                    <span>Price (USD)</span>
+                    <span class="text-right">Size (M)</span>
+                    <span class="text-right">Cum. (M)</span>
+                </div>
+                <div id="obAsks" class="flex flex-col text-[11px] leading-[1.65] bg-[#040608] py-0.5"></div>
+                <div class="bg-[#121720] border-y border-bbg-border/70 px-3 py-1.5 flex items-center justify-between text-[11px]">
+                    <span class="text-bbg-muted font-semibold">SPREAD</span>
+                    <span id="obSpread" class="text-bbg-amber font-bold">0.0002 (2.0 pips)</span>
+                    <span id="obMid" class="text-bbg-cyan font-semibold">MID: 2.8363</span>
+                </div>
+                <div id="obBids" class="flex flex-col text-[11px] leading-[1.65] bg-[#040608] py-0.5"></div>
+                <div class="bg-[#070a0f] border-t border-bbg-border/60 px-3 py-1.5 flex items-center justify-between text-[10px] mt-auto">
+                    <span class="text-bbg-green font-semibold" id="obTotalBid">BID VOL: --M</span>
+                    <span class="text-bbg-muted">COSMETIC DOM</span>
+                    <span class="text-bbg-red font-semibold" id="obTotalAsk">ASK VOL: --M</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- BASKET FACTOR INFLOW (NAV) PANEL -->
+        <section id="basketPanel" class="terminal-card flex flex-col">
+            <div class="terminal-card-header px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-bbg-amber font-bold text-[11px] uppercase tracking-wide">PORT &lt;GO&gt; — True Basket NAV &amp; Holdings</span>
+                    <span id="fxRatesLabel" class="text-[10px] text-bbg-cyan bg-bbg-cyan/10 border border-bbg-cyan/25 px-2 py-0.5 rounded font-semibold">FX: EUR/USD 1.0719 | USD/CHF 0.8677</span>
+                    <div class="flex items-center gap-1 ml-1">
+                        <input id="finnhubKeyInput" type="password" placeholder="Finnhub API Key (optional)" class="bg-black/80 border border-bbg-border/80 rounded-md text-[10px] text-gray-200 px-2 py-1 w-36 outline-none focus:border-bbg-amber">
+                        <button onclick="saveFinnhubKey()" class="bbg-btn !py-1 !px-2 !text-[10px]">SAVE KEY</button>
+                    </div>
+                    <div class="flex items-center gap-1 ml-1">
+                        <input id="customProxyInput" type="text" placeholder="Worker Proxy URL (optional)" class="bg-black/80 border border-bbg-border/80 rounded-md text-[10px] text-gray-200 px-2 py-1 w-40 outline-none focus:border-bbg-amber">
+                        <button onclick="saveCustomProxy()" class="bbg-btn !py-1 !px-2 !text-[10px]">SAVE PROXY</button>
+                    </div>
+                </div>
+                <div class="flex items-center gap-3 text-[10px]">
+                    <span id="basketRefNav" class="text-bbg-muted">INIT NAV: <strong class="text-gray-200">$2.8363</strong></span>
+                    <span id="basketNetReturn" class="font-bold text-bbg-green bg-black/50 border border-bbg-border/60 px-2 py-0.5 rounded">TOTAL NAV: $2.8363 (+0.000%)</span>
+                </div>
+            </div>
+            <div class="overflow-x-auto bg-[#040608]">
+                <table class="w-full text-left border-collapse text-[11px]">
+                    <thead>
+                        <tr class="bg-[#070a0f] border-b border-bbg-border/60 text-[10px] text-bbg-muted uppercase">
+                            <th class="px-3 py-2 font-medium">Symbol</th>
+                            <th class="px-3 py-2 font-medium">Name</th>
+                            <th class="px-3 py-2 font-medium text-right">Units</th>
+                            <th class="px-3 py-2 font-medium text-right">Weight (%)</th>
+                            <th class="px-3 py-2 font-medium text-right">Live Price</th>
+                            <th class="px-3 py-2 font-medium text-right">USD Value</th>
+                            <th class="px-3 py-2 font-medium text-right">Source</th>
+                        </tr>
+                    </thead>
+                    <tbody id="basketTableBody" class="divide-y divide-bbg-border/40"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- BOTTOM ROW: TOP NEWS / RTCB WIRE -->
+        <section id="newsPanel" class="terminal-card flex flex-col">
+            <div class="terminal-card-header px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                    <span class="text-bbg-amber font-bold text-[11px] uppercase tracking-wide">Market News Wire</span>
+                    <span class="bg-bbg-red/15 text-bbg-red border border-bbg-red/40 px-1.5 py-0.5 rounded text-[9px] font-bold tracking-wider">● LIVE</span>
+                </div>
+            </div>
+            <div id="newsFeed" class="max-h-[250px] overflow-y-auto divide-y divide-bbg-border/40 bg-[#040608]"></div>
+        </section>
+
+    </main>
+
+    <!-- MODAL FOR NEWS SUMMARY -->
+    <div id="newsModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-[#0d1117] border border-bbg-amber/70 rounded-xl max-w-2xl w-full shadow-2xl overflow-hidden">
+            <div class="bg-gradient-to-r from-bbg-amber to-bbg-amberLight text-black px-4 py-2 flex items-center justify-between font-bold text-[12px]">
+                <span id="modalSourceTag">BLP — WIRE STORY</span>
+                <button onclick="closeNewsModal()" class="px-2.5 py-0.5 bg-black text-bbg-amber hover:bg-gray-900 rounded text-[11px]">ESC / CLOSE</button>
+            </div>
+            <div class="p-4 space-y-3">
+                <div class="flex items-center gap-2 text-[11px]">
+                    <span id="modalTimestamp" class="text-bbg-cyan font-semibold">--:--:--</span>
+                    <span id="modalSeverity" class="px-1.5 py-0.5 rounded bg-bbg-surface text-[10px] font-bold">UPDATE</span>
+                </div>
+                <h3 id="modalHeadline" class="text-base font-bold text-white leading-snug"></h3>
+                <p id="modalBody" class="text-[12px] text-gray-300 leading-relaxed"></p>
+                <div class="pt-2 border-t border-bbg-border/60 text-[10px] text-bbg-muted flex justify-between">
+                    <span>SIMULATED INSTITUTIONAL MARKET WIRE</span>
+                    <span>LTN/USD DESK</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ============================================================
+        // 1. STATE & CONSTANTS
+        // ============================================================
+        const FEED_TTL_MS = 60000;
+        const CACHE_STORAGE_KEY = 'ltn_usd_terminal_backup_v1';
+        let isPlaying = true;
+        let updateIntervalMs = 250;
+        let chartMode = 'live';
+        let tickCount = 0;
+        let tickTimer = null;
+        let allFeedsConnected = false;
+        let apiFailedOnce = false;
+        let pseudoIdx = 0;
+        let initialLiveSynced = false;
+
+        const FX_RATES = {
+            EURUSD: 1.0719,
+            USDCHF: 0.8677
+        };
+
+        const BASKET_FACTORS = [
+            { symbol: 'BTC/USD', name: 'Bitcoin',             units: 0.0000175,  ccy: 'USD', price: 44636.00, prevPrice: 44636.00, liveAnchor: 44636.00, cgId: 'bitcoin',  yahoo: null,      source: 'INIT', live: false, lastUpdated: 0, beta: 0.60 },
+            { symbol: 'XAU/USD', name: 'Gold Spot (PAXG)',    units: 0.00006809, ccy: 'USD', price: 3652.00,  prevPrice: 3652.00,  liveAnchor: 3652.00,  cgId: 'pax-gold', yahoo: null,      source: 'INIT', live: false, lastUpdated: 0, beta: -0.25 },
+            { symbol: 'NVDA',    name: 'NVIDIA Corp',         units: 0.006,      ccy: 'USD', price: 137.77,   prevPrice: 137.77,   liveAnchor: 137.77,   cgId: null,       yahoo: 'NVDA',    source: 'INIT', live: false, lastUpdated: 0, beta: 1.15 },
+            { symbol: 'ASML',    name: 'ASML Holding',        units: 0.0003,     ccy: 'EUR', price: 1298.20,  prevPrice: 1298.20,  liveAnchor: 1298.20,  cgId: null,       yahoo: 'ASML',    source: 'INIT', live: false, lastUpdated: 0, beta: 1.00 },
+            { symbol: 'OERL',    name: 'OC Oerlikon Corp',    units: 0.06,       ccy: 'CHF', price: 4.61,     prevPrice: 4.61,     liveAnchor: 4.61,     cgId: null,       yahoo: 'OERL.SW', source: 'INIT', live: false, lastUpdated: 0, beta: 0.45 },
+            { symbol: 'LUNR',    name: 'Intuitive Machines',  units: 0.026,      ccy: 'USD', price: 9.37,     prevPrice: 9.37,     liveAnchor: 9.37,     cgId: null,       yahoo: 'LUNR',    source: 'INIT', live: false, lastUpdated: 0, beta: 1.30 }
+        ];
+
+        function loadBackupSnapshot() {
+            try {
+                const raw = localStorage.getItem(CACHE_STORAGE_KEY);
+                if (!raw) return;
+                const snap = JSON.parse(raw);
+                if (snap.fx) {
+                    if (typeof snap.fx.EURUSD === 'number' && snap.fx.EURUSD > 0) FX_RATES.EURUSD = snap.fx.EURUSD;
+                    if (typeof snap.fx.USDCHF === 'number' && snap.fx.USDCHF > 0) FX_RATES.USDCHF = snap.fx.USDCHF;
+                }
+                if (snap.factors && typeof snap.factors === 'object') {
+                    for (const f of BASKET_FACTORS) {
+                        const saved = snap.factors[f.symbol];
+                        if (saved && typeof saved.price === 'number' && saved.price > 0) {
+                            f.price = saved.price;
+                            f.prevPrice = saved.price;
+                            f.liveAnchor = saved.price;
+                            f.ccy = saved.ccy || f.ccy;
+                            f.source = 'BACKUP';
+                        }
+                    }
+                }
+            } catch (e) {
+                console.warn('Could not load backup snapshot.', e);
+            }
+        }
+
+        function saveBackupSnapshot() {
+            try {
+                const factors = {};
+                for (const f of BASKET_FACTORS) {
+                    if (f.live || f.source === 'BACKUP' || f.source === 'CACHE') {
+                        factors[f.symbol] = { price: f.liveAnchor || f.price, ccy: f.ccy, ts: Date.now() };
+                    }
+                }
+                localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify({
+                    fx: { EURUSD: FX_RATES.EURUSD, USDCHF: FX_RATES.USDCHF },
+                    factors,
+                    savedAt: Date.now()
+                }));
+            } catch (e) {
+                console.warn('Could not save backup snapshot.', e);
+            }
+        }
+
+        loadBackupSnapshot();
+
+        function toUsd(val, ccy) {
+            if (ccy === 'EUR') return val * FX_RATES.EURUSD;
+            if (ccy === 'CHF') return val / FX_RATES.USDCHF;
+            return val;
+        }
+
+        function computeTotalNav() {
+            return BASKET_FACTORS.reduce((sum, f) => sum + toUsd(f.price * f.units, f.ccy), 0);
+        }
+
+        function formatFactorPrice(val, ccy) {
+            if (typeof val !== 'number' || isNaN(val)) return '--';
+            const prefix = ccy === 'EUR' ? '€' : (ccy === 'CHF' ? 'CHF ' : '$');
+            return `${prefix}${val >= 100 ? val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : val.toFixed(2)}`;
+        }
+
+        let BASE_PRICE = computeTotalNav();
+        let currentPrice = BASE_PRICE;
+        let sessionHigh = BASE_PRICE;
+        let sessionLow = BASE_PRICE;
+
+        // ============================================================
+        // 2. REAL-TIME SYSTEM CLOCK
+        // ============================================================
+        function formatNowTime(withMs = true) {
+            const d = new Date();
+            const hh = String(d.getHours()).padStart(2, '0');
+            const mm = String(d.getMinutes()).padStart(2, '0');
+            const ss = String(d.getSeconds()).padStart(2, '0');
+            if (!withMs) return `${hh}:${mm}:${ss}`;
+            const ms = String(d.getMilliseconds()).padStart(3, '0');
+            return `${hh}:${mm}:${ss}.${ms}`;
+        }
+
+        function updateClock() {
+            const el = document.getElementById('liveClock');
+            if (el) el.textContent = formatNowTime(true);
+            const tzEl = document.getElementById('liveTimezone');
+            if (tzEl) {
+                const offsetMin = -new Date().getTimezoneOffset();
+                const sign = offsetMin >= 0 ? '+' : '-';
+                tzEl.textContent = `GMT${sign}${Math.floor(Math.abs(offsetMin) / 60)}`;
+            }
+        }
+        setInterval(updateClock, 75);
+        updateClock();
+
+        // ============================================================
+        // 3. CHART.JS INITIALIZATION
+        // ============================================================
+        const liveLabels = [];
+        const liveData = [];
+        const MAX_LIVE_POINTS = 60;
+        const initTs = formatNowTime(false);
+        for (let i = 0; i < 20; i++) {
+            liveLabels.push(initTs);
+            liveData.push(currentPrice);
+        }
+
+        // Last 3 hours rolling buffers (1-minute resolution)
+        const h3Labels = [];
+        const h3Data = [];
+        let h3Loaded = false;
+
+        const histLabels = ["Aug '24", "Sep '24", "Nov '24", "Jan '25", "Jun '25", "Dec '25", "Jan '26", "Apr '26", "Jul '26", "Nov '26", "Dec '26"];
+        const histData = [6.23, 1.34, 1.82, 1.98, 2.28, 2.86, 3.04, 2.31, 3.46, 3.10, 2.72];
+
+        const ctx = document.getElementById('fxChart').getContext('2d');
+        const chartGradient = ctx.createLinearGradient(0, 0, 0, 360);
+        chartGradient.addColorStop(0, 'rgba(255, 153, 0, 0.28)');
+        chartGradient.addColorStop(1, 'rgba(255, 153, 0, 0.0)');
+
+        const fxChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: liveLabels,
+                datasets: [
+                    {
+                        label: 'LTN / USD (True NAV)',
+                        data: liveData,
+                        borderColor: '#ff9900',
+                        backgroundColor: chartGradient,
+                        borderWidth: 2,
+                        fill: true,
+                        tension: 0.22,
+                        pointRadius: 0,
+                        pointHoverRadius: 4
+                    },
+                    {
+                        label: 'Initial NAV',
+                        data: Array(liveData.length).fill(BASE_PRICE),
+                        borderColor: '#00b8ff',
+                        borderWidth: 1,
+                        borderDash: [4, 4],
+                        fill: false,
+                        pointRadius: 0
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        mode: 'index',
+                        intersect: false,
+                        backgroundColor: '#0b0d10',
+                        borderColor: '#ff9900',
+                        borderWidth: 1,
+                        titleColor: '#ff9900',
+                        bodyColor: '#e5e7eb'
+                    }
+                },
+                scales: {
+                    x: {
+                        ticks: { color: '#7a828e', font: { family: 'Roboto Mono', size: 10 }, maxTicksLimit: 8 },
+                        grid: { color: 'rgba(255,255,255,0.05)' }
+                    },
+                    y: {
+                        position: 'right',
+                        ticks: {
+                            color: '#ff9900',
+                            font: { family: 'Roboto Mono', size: 10 },
+                            callback: (v) => Number(v).toFixed(4)
+                        },
+                        grid: { color: 'rgba(255,255,255,0.06)' }
+                    }
+                }
+            }
+        });
+
+        // ============================================================
+        // 4. ORDER BOOK (COSMETIC LEVEL 2 DOM)
+        // ============================================================
+        function renderOrderBook(midPrice) {
+            const asksEl = document.getElementById('obAsks');
+            const bidsEl = document.getElementById('obBids');
+            if (!asksEl || !bidsEl) return;
+
+            const step = 0.0001;
+            const levels = 6;
+            const asks = [];
+            const bids = [];
+            let cumAsk = 0;
+            let cumBid = 0;
+
+            for (let i = 1; i <= levels; i++) {
+                const sz = (Math.random() * 4.5 + 0.4);
+                cumAsk += sz;
+                asks.push({ price: midPrice + i * step, size: sz, cum: cumAsk });
+            }
+            for (let i = 1; i <= levels; i++) {
+                const sz = (Math.random() * 4.5 + 0.4);
+                cumBid += sz;
+                bids.push({ price: midPrice - i * step, size: sz, cum: cumBid });
+            }
+
+            const maxCum = Math.max(cumAsk, cumBid, 1);
+
+            asksEl.innerHTML = asks.slice().reverse().map(r => `
+                <div class="ob-row grid grid-cols-3 px-2.5 py-0.5 text-bbg-red">
+                    <div class="ob-bar bg-bbg-red/15" style="width:${(r.cum / maxCum * 100).toFixed(1)}%"></div>
+                    <span>${r.price.toFixed(4)}</span>
+                    <span class="text-right text-gray-200">${r.size.toFixed(2)}</span>
+                    <span class="text-right text-bbg-muted">${r.cum.toFixed(2)}</span>
+                </div>
+            `).join('');
+
+            bidsEl.innerHTML = bids.map(r => `
+                <div class="ob-row grid grid-cols-3 px-2.5 py-0.5 text-bbg-green">
+                    <div class="ob-bar bg-bbg-green/15" style="width:${(r.cum / maxCum * 100).toFixed(1)}%"></div>
+                    <span>${r.price.toFixed(4)}</span>
+                    <span class="text-right text-gray-200">${r.size.toFixed(2)}</span>
+                    <span class="text-right text-bbg-muted">${r.cum.toFixed(2)}</span>
+                </div>
+            `).join('');
+
+            const bestBid = midPrice - step;
+            const bestAsk = midPrice + step;
+            document.getElementById('obMid').textContent = `MID: ${midPrice.toFixed(4)}`;
+            document.getElementById('obSpread').textContent = `${(bestAsk - bestBid).toFixed(4)} (2.0 pips)`;
+            document.getElementById('obTotalBid').textContent = `BID VOL: ${cumBid.toFixed(1)}M`;
+            document.getElementById('obTotalAsk').textContent = `ASK VOL: ${cumAsk.toFixed(1)}M`;
+            document.getElementById('kpiBid').textContent = bestBid.toFixed(4);
+            document.getElementById('kpiAsk').textContent = bestAsk.toFixed(4);
+        }
+
+        // ============================================================
+        // 5. BASKET TABLE & TRUE NAV RENDERER
+        // ============================================================
+        function renderBasketTable(totalNav) {
+            const tbody = document.getElementById('basketTableBody');
+            if (!tbody) return;
+
+            const safeNav = totalNav > 0 ? totalNav : 1;
+            const diffPct = BASE_PRICE > 0 ? ((totalNav - BASE_PRICE) / BASE_PRICE) * 100 : 0;
+
+            const fxLabel = document.getElementById('fxRatesLabel');
+            if (fxLabel) fxLabel.textContent = `FX: EUR/USD ${FX_RATES.EURUSD.toFixed(4)} | USD/CHF ${FX_RATES.USDCHF.toFixed(4)}`;
+
+            const refEl = document.getElementById('basketRefNav');
+            if (refEl) refEl.innerHTML = `INIT NAV: <strong class="text-gray-200">$${BASE_PRICE.toFixed(4)}</strong>`;
+
+            const netEl = document.getElementById('basketNetReturn');
+            if (netEl) {
+                const sign = diffPct >= 0 ? '+' : '';
+                netEl.textContent = `TOTAL NAV: $${totalNav.toFixed(4)} (${sign}${diffPct.toFixed(3)}%)`;
+                netEl.className = `font-bold ${diffPct >= 0 ? 'text-bbg-green' : 'text-bbg-red'}`;
+            }
+
+            tbody.innerHTML = BASKET_FACTORS.map(f => {
+                const usdVal = toUsd(f.price * f.units, f.ccy);
+                const weightPct = (usdVal / safeNav) * 100;
+                const isUp = f.price >= f.prevPrice;
+                const srcColor = f.live ? 'text-bbg-green' : 'text-bbg-amber';
+                return `
+                    <tr class="hover:bg-bbg-surface/60 transition-colors">
+                        <td class="px-2.5 py-1.5 font-bold text-bbg-cyan">${f.symbol}</td>
+                        <td class="px-2.5 py-1.5 text-gray-300">${f.name}</td>
+                        <td class="px-2.5 py-1.5 text-right text-gray-300">${f.units}</td>
+                        <td class="px-2.5 py-1.5 text-right text-bbg-amber">${weightPct.toFixed(2)}%</td>
+                        <td class="px-2.5 py-1.5 text-right ${isUp ? 'text-bbg-green' : 'text-bbg-red'}">${formatFactorPrice(f.price, f.ccy)}</td>
+                        <td class="px-2.5 py-1.5 text-right text-white font-semibold">$${usdVal.toFixed(4)}</td>
+                        <td class="px-2.5 py-1.5 text-right text-[10px] font-bold ${srcColor}">${f.source}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        // ============================================================
+        // 6. NEWS WIRE & MODAL
+        // ============================================================
+        const PSEUDO_NEWS = [
+            {
+                source: 'RTCB',
+                severity: 'ALERT',
+                headline: 'RTCB Signals Vigilance on Inflation Ahead of Next Policy Meeting',
+                body: 'Senior officials at the Royal Territory Central Bank reiterated that rates may remain elevated longer than markets priced in, citing resilient domestic demand and energy import volatility.'
+            },
+            {
+                source: 'GRN-FIN',
+                severity: 'UPDATE',
+                headline: 'Greenlandic Finance Ministry Reviews Q4 Infrastructure Bond Allocation',
+                body: 'Nuuk officials signaled tighter fiscal discipline for 2027 capital expenditure while keeping sovereign reserve buffers comfortably above medium-term targets.'
+            },
+            {
+                source: 'LRP-POL',
+                severity: 'FLASH',
+                headline: 'LRP Coalition Reaffirms Commitment to Exchange-Rate Stability Framework',
+                body: 'Parliamentary leadership emphasized policy continuity with the RTCB and pledged structural reforms aimed at attracting long-term institutional capital inflows.'
+            },
+            {
+                source: 'BLP',
+                severity: 'UPDATE',
+                headline: 'FX Desks Note Tighter Liquidity in LTN/USD Ahead of Macro Data Cluster',
+                body: 'Market makers report balanced two-way institutional flow in LTN/USD as cross-asset funds rebalance exposure between global tech equities and safe-haven gold.'
+            }
+        ];
+
+        function addNewsItem(item, highlight = false) {
+            const feed = document.getElementById('newsFeed');
+            if (!feed) return;
+            const ts = formatNowTime(false);
+            const sevClass = item.severity === 'ALERT'
+                ? 'bg-bbg-red/20 text-bbg-red border-bbg-red/40'
+                : item.severity === 'FLASH'
+                    ? 'bg-bbg-amber/20 text-bbg-amber border-bbg-amber/40'
+                    : 'bg-bbg-cyan/15 text-bbg-cyan border-bbg-cyan/30';
+
+            const row = document.createElement('div');
+            row.className = `px-2.5 py-2 hover:bg-bbg-surface/70 cursor-pointer flex items-start gap-2.5 text-[11px] ${highlight ? 'news-new' : ''}`;
+            row.innerHTML = `
+                <span class="text-bbg-muted shrink-0 font-mono text-[10px] pt-0.5">${ts}</span>
+                <span class="px-1.5 py-0.2 border text-[9px] font-bold shrink-0 ${sevClass}">${item.source}</span>
+                <span class="text-gray-200 leading-snug flex-grow">${item.headline}</span>
+            `;
+            row.onclick = () => openNewsModal(item, ts);
+            feed.prepend(row);
+            while (feed.children.length > 25) feed.removeChild(feed.lastChild);
+        }
+
+        function openNewsModal(item, ts) {
+            document.getElementById('modalSourceTag').textContent = `${item.source} — WIRE STORY`;
+            document.getElementById('modalTimestamp').textContent = ts;
+            document.getElementById('modalSeverity').textContent = item.severity || 'UPDATE';
+            document.getElementById('modalHeadline').textContent = item.headline;
+            document.getElementById('modalBody').textContent = item.body;
+            const modal = document.getElementById('newsModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeNewsModal() {
+            const modal = document.getElementById('newsModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        // ============================================================
+        // 7. TICK ENGINE & UI CONTROLS
+        // ============================================================
+        function stepTick() {
+            if (!isPlaying) return;
+
+            for (const f of BASKET_FACTORS) {
+                f.prevPrice = f.price;
+                const anchor = f.liveAnchor || f.price;
+                const pullToAnchor = (anchor - f.price) * 0.03;
+                // Dezente, aber sichtbar lebendige Mikro-Volatilität (mal +2, mal -1), damit der Ticker nie steht
+                const stepDir = Math.random() < 0.52 ? 1 : -1;
+                const microMagnitude = (Math.random() * 0.00028 + 0.00006) * (Math.abs(f.beta) || 0.5);
+                let next = f.price * (1 + stepDir * microMagnitude) + pullToAnchor;
+                const minAllowed = anchor * 0.996;
+                const maxAllowed = anchor * 1.004;
+                if (next < minAllowed) next = minAllowed;
+                if (next > maxAllowed) next = maxAllowed;
+                f.price = next;
+            }
+
+            const prevPrice = currentPrice;
+            currentPrice = computeTotalNav();
+            tickCount++;
+
+            if (currentPrice > sessionHigh) sessionHigh = currentPrice;
+            if (currentPrice < sessionLow) sessionLow = currentPrice;
+
+            const spotEl = document.getElementById('spotPrice');
+            const arrowEl = document.getElementById('spotArrow');
+            if (spotEl) {
+                spotEl.textContent = currentPrice.toFixed(4);
+                spotEl.classList.remove('flash-up', 'flash-down');
+                void spotEl.offsetWidth;
+                if (currentPrice > prevPrice) {
+                    spotEl.classList.add('flash-up');
+                    if (arrowEl) { arrowEl.textContent = '▲'; arrowEl.className = 'text-sm font-bold text-bbg-green'; }
+                } else if (currentPrice < prevPrice) {
+                    spotEl.classList.add('flash-down');
+                    if (arrowEl) { arrowEl.textContent = '▼'; arrowEl.className = 'text-sm font-bold text-bbg-red'; }
+                }
+            }
+
+            const chg = currentPrice - BASE_PRICE;
+            const chgPct = BASE_PRICE > 0 ? (chg / BASE_PRICE) * 100 : 0;
+            const sign = chg >= 0 ? '+' : '';
+            document.getElementById('changeAbs').textContent = `${sign}${chg.toFixed(4)}`;
+            document.getElementById('changeAbs').className = `font-semibold ${chg >= 0 ? 'text-bbg-green' : 'text-bbg-red'}`;
+            document.getElementById('changePct').textContent = `(${sign}${chgPct.toFixed(3)}%)`;
+            document.getElementById('kpiHigh').textContent = sessionHigh.toFixed(4);
+            document.getElementById('kpiLow').textContent = sessionLow.toFixed(4);
+            document.getElementById('kpiTickRate').textContent = `#${tickCount} | ${updateIntervalMs}ms`;
+
+            const ts = formatNowTime(false);
+            document.getElementById('chartLastTs').textContent = `LAST: ${ts}`;
+
+            if (chartMode === 'live') {
+                liveLabels.push(ts);
+                liveData.push(currentPrice);
+                if (liveLabels.length > MAX_LIVE_POINTS) {
+                    liveLabels.shift();
+                    liveData.shift();
+                }
+                fxChart.data.labels = liveLabels;
+                fxChart.data.datasets[0].data = liveData;
+                fxChart.data.datasets[1].data = Array(liveData.length).fill(BASE_PRICE);
+                fxChart.update('none');
+            } else if (chartMode === '3h' && h3Data.length > 0) {
+                const minuteLabel = ts.slice(0, 5);
+                if (h3Labels[h3Labels.length - 1] === minuteLabel) {
+                    // Aktuelle Minute live auf den neuesten Kurs aktualisieren
+                    h3Data[h3Data.length - 1] = currentPrice;
+                } else {
+                    // Neue Minute anhängen und bei >180 Minuten vorne abschneiden
+                    h3Labels.push(minuteLabel);
+                    h3Data.push(currentPrice);
+                    if (h3Labels.length > 180) {
+                        h3Labels.shift();
+                        h3Data.shift();
+                    }
+                }
+                fxChart.data.labels = h3Labels;
+                fxChart.data.datasets[0].data = h3Data;
+                fxChart.data.datasets[1].data = Array(h3Data.length).fill(h3Data[0] || BASE_PRICE);
+                fxChart.update('none');
+            }
+
+            renderOrderBook(currentPrice);
+            renderBasketTable(currentPrice);
+        }
+
+        function startLoop() {
+            if (tickTimer) clearInterval(tickTimer);
+            tickTimer = setInterval(stepTick, updateIntervalMs);
+        }
+
+        function togglePlay() {
+            isPlaying = !isPlaying;
+            const btn = document.getElementById('btnTogglePlay');
+            if (btn) btn.textContent = isPlaying ? 'PAUSE' : 'RESUME';
+            document.getElementById('feedStatusDot').className = `w-2 h-2 rounded-full ${isPlaying ? 'bg-bbg-green' : 'bg-bbg-amber'}`;
+            document.getElementById('feedStatusText').textContent = isPlaying ? `FEED: ${updateIntervalMs}ms` : 'FEED: PAUSED';
+        }
+
+        function changeInterval(ms) {
+            updateIntervalMs = parseInt(ms, 10) || 250;
+            startLoop();
+            if (isPlaying) {
+                document.getElementById('feedStatusText').textContent = `FEED: ${updateIntervalMs}ms`;
+            }
+        }
+
+        async function loadLast3HoursChart() {
+            const btc = BASKET_FACTORS.find(f => f.cgId === 'bitcoin' || f.symbol === 'BTC/USD');
+            const xau = BASKET_FACTORS.find(f => f.cgId === 'pax-gold' || f.symbol === 'XAU/USD' || f.symbol === 'XAU/CHF');
+            const currentNav = computeTotalNav();
+            const fixedUsd = currentNav - (btc ? toUsd(btc.price * btc.units, btc.ccy) : 0) - (xau ? toUsd(xau.price * xau.units, xau.ccy) : 0);
+
+            try {
+                const [btcRes, paxgRes] = await Promise.all([
+                    fetchWithTimeout('https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=180', 5000),
+                    fetchWithTimeout('https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=1m&limit=180', 5000)
+                ]);
+
+                if (btcRes.ok && paxgRes.ok) {
+                    const btcK = await btcRes.json();
+                    const paxgK = await paxgRes.json();
+                    const len = Math.min(btcK.length, paxgK.length);
+
+                    if (len > 0) {
+                        h3Labels.length = 0;
+                        h3Data.length = 0;
+                        for (let i = 0; i < len; i++) {
+                            const d = new Date(btcK[i][0]);
+                            const hh = String(d.getHours()).padStart(2, '0');
+                            const mm = String(d.getMinutes()).padStart(2, '0');
+                            const btcPx = parseFloat(btcK[i][4]);
+                            const xauPx = parseFloat(paxgK[i][4]);
+                            const nav = fixedUsd + (btc ? btcPx * btc.units : 0) + (xau ? xauPx * xau.units : 0);
+                            h3Labels.push(`${hh}:${mm}`);
+                            h3Data.push(nav);
+                        }
+                        // Anchor the very last point cleanly to the exact current NAV
+                        const diff = currentNav - h3Data[h3Data.length - 1];
+                        for (let i = 0; i < h3Data.length; i++) h3Data[i] += diff;
+                        h3Loaded = true;
+                    }
+                }
+            } catch (e) {
+                console.warn('Could not load 3H Binance klines, building flat baseline.', e);
+            }
+
+            // Fallback if Binance klines are unreachable: flat 3h timeline at current NAV
+            if (!h3Loaded) {
+                h3Labels.length = 0;
+                h3Data.length = 0;
+                const now = Date.now();
+                for (let i = 179; i >= 0; i--) {
+                    const d = new Date(now - i * 60000);
+                    h3Labels.push(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`);
+                    h3Data.push(currentNav);
+                }
+            }
+
+            if (chartMode === '3h') {
+                fxChart.data.labels = h3Labels;
+                fxChart.data.datasets[0].data = h3Data;
+                fxChart.data.datasets[1].data = Array(h3Data.length).fill(h3Data[0] || BASE_PRICE);
+                fxChart.update('none');
+            }
+        }
+
+        async function switchChartMode(mode) {
+            chartMode = mode;
+            const isLive = mode === 'live';
+            document.getElementById('btnModeLive')?.classList.toggle('active', isLive);
+            document.getElementById('btnMode3h')?.classList.toggle('active', mode === '3h');
+
+            if (isLive) {
+                fxChart.data.labels = liveLabels;
+                fxChart.data.datasets[0].data = liveData;
+                fxChart.data.datasets[1].data = Array(liveData.length).fill(BASE_PRICE);
+                fxChart.update('none');
+            } else if (mode === '3h') {
+                await loadLast3HoursChart();
+            }
+        }
+
+        function resetFeed() {
+            BASE_PRICE = computeTotalNav();
+            currentPrice = BASE_PRICE;
+            sessionHigh = BASE_PRICE;
+            sessionLow = BASE_PRICE;
+            tickCount = 0;
+            liveLabels.length = 0;
+            liveData.length = 0;
+            const ts = formatNowTime(false);
+            for (let i = 0; i < 20; i++) {
+                liveLabels.push(ts);
+                liveData.push(currentPrice);
+            }
+            fxChart.update('none');
+            renderOrderBook(currentPrice);
+            renderBasketTable(currentPrice);
+        }
+
+        function downloadTerminalHtml() {
+            const htmlContent = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+            const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'ltn_usd_terminal.html';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        // ============================================================
+        // 8. LIVE API DATA INFLOW (FINNHUB + CG + BINANCE + YF)
+        // ============================================================
+        let FINNHUB_API_KEY = localStorage.getItem('bbg_finnhub_key') || 'dcigqv1r01qhqgrj9h00dcigqv1r01qhqgrj9h0g';
+        let CUSTOM_PROXY_URL = localStorage.getItem('bbg_custom_proxy') || 'https://crimson-lab-24.omererek9902.workers.dev';
+        const fhInputEl = document.getElementById('finnhubKeyInput');
+        if (fhInputEl && FINNHUB_API_KEY) fhInputEl.value = FINNHUB_API_KEY;
+        const cpInputEl = document.getElementById('customProxyInput');
+        if (cpInputEl && CUSTOM_PROXY_URL) cpInputEl.value = CUSTOM_PROXY_URL;
+
+        function saveFinnhubKey() {
+            const el = document.getElementById('finnhubKeyInput');
+            if (!el) return;
+            FINNHUB_API_KEY = el.value.trim();
+            if (FINNHUB_API_KEY) localStorage.setItem('bbg_finnhub_key', FINNHUB_API_KEY);
+            else localStorage.removeItem('bbg_finnhub_key');
+            fetchLiveMarketData();
+        }
+
+        function saveCustomProxy() {
+            const el = document.getElementById('customProxyInput');
+            if (!el) return;
+            CUSTOM_PROXY_URL = el.value.trim().replace(/\/+$/, '');
+            if (CUSTOM_PROXY_URL) localStorage.setItem('bbg_custom_proxy', CUSTOM_PROXY_URL);
+            else localStorage.removeItem('bbg_custom_proxy');
+            fetchLiveMarketData();
+            fetchUsExtendedHours();
+        }
+
+        function buildProxyUrls(targetUrl) {
+            const encoded = encodeURIComponent(targetUrl);
+            const list = [];
+            if (CUSTOM_PROXY_URL) list.push(`${CUSTOM_PROXY_URL}/?url=${encoded}`);
+            list.push(`https://corsproxy.io/?url=${encoded}`);
+            list.push(`https://api.allorigins.win/raw?url=${encoded}`);
+            return list;
+        }
+
+        async function fetchWithTimeout(url, timeoutMs = 4500) {
+            const controller = new AbortController();
+            const id = setTimeout(() => controller.abort(), timeoutMs);
+            try {
+                return await fetch(url, { signal: controller.signal });
+            } finally {
+                clearTimeout(id);
+            }
+        }
+
+        async function fetchLiveMarketData() {
+            const apiDot = document.getElementById('apiStatusDot');
+            const apiText = document.getElementById('apiStatusText');
+            const btc = BASKET_FACTORS.find(f => f.cgId === 'bitcoin' || f.symbol === 'BTC/USD');
+            const xau = BASKET_FACTORS.find(f => f.cgId === 'pax-gold' || f.symbol === 'XAU/USD' || f.symbol === 'XAU/CHF');
+            let btcLoaded = false;
+            let xauLoaded = false;
+
+            try {
+                const fxRes = await fetchWithTimeout('https://api.frankfurter.app/latest?from=USD&to=EUR,CHF', 4000);
+                if (fxRes.ok) {
+                    const fxJson = await fxRes.json();
+                    if (fxJson?.rates?.EUR > 0) FX_RATES.EURUSD = 1 / fxJson.rates.EUR;
+                    if (fxJson?.rates?.CHF > 0) FX_RATES.USDCHF = fxJson.rates.CHF;
+                }
+            } catch (e) { console.warn('Frankfurter FX API failed.', e); }
+
+            if (btc) {
+                try {
+                    const bnBtc = await fetchWithTimeout('https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT', 4000);
+                    if (bnBtc.ok) {
+                        const j = await bnBtc.json();
+                        const px = parseFloat(j.price);
+                        if (!isNaN(px) && px > 0) {
+                            btc.prevPrice = btc.price; btc.liveAnchor = px; btc.price = px;
+                            btc.source = 'LIVE BN'; btc.live = true; btc.lastUpdated = Date.now();
+                            btcLoaded = true;
+                        }
+                    }
+                } catch (e) { console.warn('Binance BTC failed.', e); }
+            }
+
+            if (!btcLoaded || !xauLoaded) {
+                try {
+                    const cgRes = await fetchWithTimeout('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,pax-gold&vs_currencies=usd', 4500);
+                    if (cgRes.ok) {
+                        const cg = await cgRes.json();
+                        if (!btcLoaded && btc && cg?.bitcoin?.usd > 0) {
+                            btc.prevPrice = btc.price; btc.liveAnchor = cg.bitcoin.usd; btc.price = cg.bitcoin.usd;
+                            btc.source = 'LIVE CG'; btc.live = true; btc.lastUpdated = Date.now(); btcLoaded = true;
+                        }
+                        if (!xauLoaded && xau && cg?.['pax-gold']?.usd > 0) {
+                            xau.prevPrice = xau.price; xau.liveAnchor = cg['pax-gold'].usd; xau.price = cg['pax-gold'].usd;
+                            xau.source = 'LIVE CG'; xau.live = true; xau.lastUpdated = Date.now(); xauLoaded = true;
+                        }
+                    }
+                } catch (e) { console.warn('CoinGecko failed.', e); }
+            }
+
+            if (FINNHUB_API_KEY) {
+                const eqFactors = BASKET_FACTORS.filter(f => f.yahoo);
+                await Promise.all(eqFactors.map(async (factor) => {
+                    try {
+                        const fhUrl = `https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(factor.yahoo)}&token=${encodeURIComponent(FINNHUB_API_KEY)}`;
+                        const res = await fetchWithTimeout(fhUrl, 4500);
+                        if (!res.ok) return;
+                        const q = await res.json();
+                        if (q && typeof q.c === 'number' && q.c > 0) {
+                            const hasFreshExt = (factor.source === 'PRE-MKT' || factor.source === 'POST-MKT')
+                                && isOutsideUsMarketHours()
+                                && (Date.now() - factor.lastUpdated) < 300000;
+                            if (hasFreshExt) return;
+                            factor.prevPrice = factor.price; factor.liveAnchor = q.c; factor.price = q.c;
+                            factor.ccy = 'USD'; factor.source = 'LIVE FH'; factor.live = true; factor.lastUpdated = Date.now();
+                        }
+                    } catch (e) { console.warn(`Finnhub failed for ${factor.yahoo}.`, e); }
+                }));
+            }
+
+            const missingYahoo = BASKET_FACTORS.filter(f => f.yahoo && (!f.live || f.source !== 'LIVE FH')).map(f => f.yahoo);
+            const symbols = Array.from(new Set([...missingYahoo, 'EURUSD=X', 'CHF=X'])).join(',');
+            const yahooUrl = `https://query1.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent(symbols)}`;
+            for (const pUrl of buildProxyUrls(yahooUrl)) {
+                try {
+                    const yRes = await fetchWithTimeout(pUrl, 5000);
+                    if (!yRes.ok) continue;
+                    const yJson = await yRes.json();
+                    const results = yJson?.quoteResponse?.result || [];
+                    if (!results.length) continue;
+                    for (const q of results) {
+                        const price = q.preMarketPrice || q.postMarketPrice || q.regularMarketPrice;
+                        if (typeof price !== 'number') continue;
+                        if (q.symbol === 'EURUSD=X') { FX_RATES.EURUSD = price; continue; }
+                        if (q.symbol === 'CHF=X') { FX_RATES.USDCHF = price; continue; }
+                        const factor = BASKET_FACTORS.find(f => f.yahoo === q.symbol);
+                        if (factor) {
+                            factor.prevPrice = factor.price; factor.liveAnchor = price; factor.price = price;
+                            factor.ccy = q.currency || factor.ccy;
+                            factor.source = q.preMarketPrice ? 'PRE-MKT' : 'LIVE YF';
+                            factor.live = true; factor.lastUpdated = Date.now();
+                        }
+                    }
+                    break;
+                } catch (e) { console.warn(`Yahoo proxy failed (${pUrl}).`, e); }
+            }
+
+            const oerl = BASKET_FACTORS.find(f => f.symbol === 'OERL');
+            if (oerl && (!oerl.live || (Date.now() - oerl.lastUpdated) > 180000)) {
+                await fetchOerlFromGoogleFinance(oerl);
+            }
+
+            if (!xauLoaded && xau) {
+                try {
+                    const bnXau = await fetchWithTimeout('https://api.binance.com/api/v3/ticker/price?symbol=PAXGUSDT');
+                    if (bnXau.ok) {
+                        const j = await bnXau.json();
+                        const px = parseFloat(j.price);
+                        if (!isNaN(px) && px > 0) {
+                            xau.prevPrice = xau.price; xau.liveAnchor = px; xau.price = px;
+                            xau.source = 'LIVE BN'; xau.live = true; xau.lastUpdated = Date.now(); xauLoaded = true;
+                        }
+                    }
+                } catch (e) { console.warn('Binance PAXG fallback failed.', e); }
+            }
+
+            const fallbackNow = Date.now();
+            for (const f of BASKET_FACTORS) {
+                if (f.lastUpdated === 0 || (fallbackNow - f.lastUpdated) > FEED_TTL_MS) {
+                    if (typeof f.liveAnchor !== 'number') f.liveAnchor = f.price;
+                    if (f.source !== 'BACKUP') f.source = f.live ? 'CACHE' : 'SIM';
+                    f.lastUpdated = fallbackNow;
+                }
+            }
+
+            saveBackupSnapshot();
+
+            if (!initialLiveSynced && BASKET_FACTORS.some(f => f.live)) {
+                initialLiveSynced = true;
+                const liveNav = computeTotalNav();
+                BASE_PRICE = liveNav; currentPrice = liveNav; sessionHigh = liveNav; sessionLow = liveNav;
+            }
+
+            const freshCount = BASKET_FACTORS.filter(f => f.lastUpdated > 0 && (Date.now() - f.lastUpdated) <= FEED_TTL_MS).length;
+            const liveCount = BASKET_FACTORS.filter(f => f.live).length;
+
+            if (apiDot && apiText) {
+                if (freshCount === BASKET_FACTORS.length) {
+                    const wasDisconnected = !allFeedsConnected;
+                    allFeedsConnected = true;
+                    apiFailedOnce = false;
+                    if (liveCount === BASKET_FACTORS.length) {
+                        apiDot.className = 'w-2 h-2 rounded-full bg-bbg-green';
+                        apiText.textContent = `API: LIVE (6/6 <60s)`;
+                        apiText.className = 'text-bbg-green font-semibold tracking-wide';
+                    } else if (liveCount > 0) {
+                        apiDot.className = 'w-2 h-2 rounded-full bg-bbg-amber';
+                        apiText.textContent = `API: HYBRID (${liveCount}/6 LIVE)`;
+                        apiText.className = 'text-bbg-amber font-semibold tracking-wide';
+                    } else {
+                        apiDot.className = 'w-2 h-2 rounded-full bg-bbg-amber';
+                        apiText.textContent = `API: SIM FALLBACK`;
+                        apiText.className = 'text-bbg-amber font-semibold tracking-wide';
+                    }
+                    document.getElementById('connectionOverlay')?.classList.add('hidden');
+                    if (wasDisconnected) {
+                        const nav = computeTotalNav();
+                        BASE_PRICE = nav; currentPrice = nav; sessionHigh = nav; sessionLow = nav;
+                        liveLabels.length = 0; liveData.length = 0;
+                        const nowTs = formatNowTime(false);
+                        for (let i = 0; i < 15; i++) { liveLabels.push(nowTs); liveData.push(nav); }
+                        fxChart.update('none');
+                        renderOrderBook(nav);
+                        renderBasketTable(nav);
+                    }
+                }
+            }
+        }
+
+        const seenLiveHeadlines = new Set();
+        async function fetchLiveMarketNews() {
+            const rssUrl = 'https://feeds.finance.yahoo.com/rss/2.0/headline?s=NVDA,BTC-USD,ASML,LUNR&region=US&lang=en-US';
+            try {
+                const res = await fetch(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rssUrl)}`);
+                if (!res.ok) return;
+                const data = await res.json();
+                if (!data || !Array.isArray(data.items)) return;
+                data.items.slice(0, 6).reverse().forEach(article => {
+                    if (!article.title || seenLiveHeadlines.has(article.title)) return;
+                    seenLiveHeadlines.add(article.title);
+                    addNewsItem({
+                        source: 'RTRS',
+                        severity: 'UPDATE',
+                        headline: article.title,
+                        body: (article.description || 'Live financial market wire story.').replace(/<[^>]*>/g, '')
+                    }, true);
+                });
+            } catch (e) { console.warn('Live news feed unreachable.', e); }
+        }
+
+        function isOutsideUsMarketHours() {
+            const et = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }));
+            const day = et.getDay();
+            if (day === 0 || day === 6) return true;
+            const mins = et.getHours() * 60 + et.getMinutes();
+            return mins < (9 * 60 + 30) || mins >= (16 * 60);
+        }
+
+        async function fetchOerlFromGoogleFinance(oerlFactor) {
+            for (const pUrl of buildProxyUrls('https://www.google.com/finance/quote/OERL:SWX')) {
+                try {
+                    const res = await fetchWithTimeout(pUrl, 6000);
+                    if (!res.ok) continue;
+                    const html = await res.text();
+                    const match = html.match(/data-last-price="([0-9]+(?:\.[0-9]+)?)"/);
+                    if (match && match[1]) {
+                        const px = parseFloat(match[1]);
+                        if (!isNaN(px) && px > 0) {
+                            oerlFactor.prevPrice = oerlFactor.price; oerlFactor.liveAnchor = px; oerlFactor.price = px;
+                            oerlFactor.ccy = 'CHF'; oerlFactor.source = 'LIVE GF'; oerlFactor.live = true; oerlFactor.lastUpdated = Date.now();
+                            return true;
+                        }
+                    }
+                } catch (e) { console.warn('Google Finance OERL fallback failed.', e); }
+            }
+            return false;
+        }
+
+        async function fetchUsExtendedHours() {
+            if (!isOutsideUsMarketHours()) return;
+            await Promise.all(['NVDA', 'ASML', 'LUNR'].map(async (sym) => {
+                const factor = BASKET_FACTORS.find(f => f.yahoo === sym);
+                if (!factor) return;
+                const chartUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=1d&interval=1m&includePrePost=true`;
+                for (const pUrl of buildProxyUrls(chartUrl)) {
+                    try {
+                        const res = await fetchWithTimeout(pUrl, 5000);
+                        if (!res.ok) continue;
+                        const json = await res.json();
+                        const result = json?.chart?.result?.[0];
+                        const closes = result?.indicators?.quote?.[0]?.close || [];
+                        const meta = result?.meta || {};
+                        let latestExt = null;
+                        for (let i = closes.length - 1; i >= 0; i--) {
+                            if (typeof closes[i] === 'number' && closes[i] > 0) { latestExt = closes[i]; break; }
+                        }
+                        const extPrice = latestExt || meta.regularMarketPrice;
+                        if (typeof extPrice === 'number' && extPrice > 0) {
+                            const nowSec = Math.floor(Date.now() / 1000);
+                            const pre = meta.currentTradingPeriod?.pre;
+                            const post = meta.currentTradingPeriod?.post;
+                            let tag = 'PRE-MKT';
+                            if (post && nowSec >= post.start && nowSec <= post.end) tag = 'POST-MKT';
+                            else if (pre && nowSec >= pre.start && nowSec <= pre.end) tag = 'PRE-MKT';
+                            else if (meta.regularMarketPrice && Math.abs(extPrice - meta.regularMarketPrice) < 0.0001) tag = 'LAST/EXT';
+                            factor.prevPrice = factor.price; factor.liveAnchor = extPrice; factor.price = extPrice;
+                            factor.ccy = 'USD'; factor.source = tag; factor.live = true; factor.lastUpdated = Date.now();
+                            break;
+                        }
+                    } catch (e) { console.warn(`Extended-hours v8 chart failed for ${sym}.`, e); }
+                }
+            }));
+        }
+
+        // ============================================================
+        // 9. BOOTSTRAP TERMINAL
+        // ============================================================
+        renderOrderBook(currentPrice);
+        renderBasketTable(currentPrice);
+        PSEUDO_NEWS.forEach(n => addNewsItem(n, false));
+        startLoop();
+        fetchLiveMarketData();
+        fetchUsExtendedHours();
+        fetchLiveMarketNews();
+        setInterval(fetchLiveMarketData, 15000);
+        setInterval(fetchUsExtendedHours, 60000);
+        setInterval(() => {
+            const oerl = BASKET_FACTORS.find(f => f.symbol === 'OERL');
+            if (oerl) fetchOerlFromGoogleFinance(oerl);
+        }, 180000);
+        setInterval(fetchLiveMarketNews, 60000);
+        setInterval(() => {
+            addNewsItem(PSEUDO_NEWS[pseudoIdx % PSEUDO_NEWS.length], true);
+            pseudoIdx++;
+        }, 210000);
+    </script>
+</body>
+</html>
