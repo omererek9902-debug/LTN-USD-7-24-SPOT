@@ -888,15 +888,7 @@
                 fxChart.data.datasets[1].data = Array(h3Data.length).fill(h3Data[0] || BASE_PRICE);
                 fxChart.update('none');
             } else if (chartMode === '1w' && w1Data.length > 0) {
-                const now = new Date();
-                const hourLabel = `${now.toLocaleDateString('en-GB', { weekday: 'short' })} ${String(now.getHours()).padStart(2, '0')}:00`;
-                if (w1Labels[w1Labels.length - 1] === hourLabel) {
-                    w1Data[w1Data.length - 1] = currentPrice;
-                } else {
-                    w1Labels.push(hourLabel);
-                    w1Data.push(currentPrice);
-                    if (w1Labels.length > 168) { w1Labels.shift(); w1Data.shift(); }
-                }
+                w1Data[w1Data.length - 1] = currentPrice;
                 fxChart.data.labels = w1Labels;
                 fxChart.data.datasets[0].data = w1Data;
                 fxChart.data.datasets[1].data = Array(w1Data.length).fill(w1Data[0] || BASE_PRICE);
@@ -916,13 +908,72 @@
         async function loadLast3HoursChart() {
             const btc = BASKET_FACTORS.find(f => f.cgId === 'bitcoin' || f.symbol === 'BTC/USD');
             const xau = BASKET_FACTORS.find(f => f.cgId === 'pax-gold' || f.symbol === 'XAU/USD');
+            const eqFactors = BASKET_FACTORS.filter(f => f.yahoo);
             const currentNav = computeTotalNav();
-            const fixedUsd = currentNav - (btc ? toUsd(btc.price * btc.units, btc.ccy) : 0) - (xau ? toUsd(xau.price * xau.units, xau.ccy) : 0);
+
+            async function fetchBinancePerp1m(bnSymbol) {
+                try {
+                    const res = await fetchWithTimeout(`https://fapi.binance.com/fapi/v1/klines?symbol=${bnSymbol}&interval=1m&limit=180`, 5000);
+                    if (!res.ok) return null;
+                    const k = await res.json();
+                    return Array.isArray(k) ? k.map(c => ({ t: c[0], p: parseFloat(c[4]) })).filter(x => !isNaN(x.p) && x.p > 0) : null;
+                } catch (e) { return null; }
+            }
+
+            async function fetchOkx1m(instId) {
+                try {
+                    const res = await fetchWithTimeout(`https://www.okx.com/api/v5/market/candles?instId=${instId}&bar=1m&limit=180`, 5000);
+                    if (!res.ok) return null;
+                    const j = await res.json();
+                    return Array.isArray(j?.data) ? j.data.map(c => ({ t: Number(c[0]), p: parseFloat(c[4]) })).filter(x => !isNaN(x.p) && x.p > 0).sort((a, b) => a.t - b.t) : null;
+                } catch (e) { return null; }
+            }
+
+            async function fetchYahoo1m(symbol) {
+                const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=1d&interval=1m`;
+                for (const pUrl of buildProxyUrls(url)) {
+                    try {
+                        const res = await fetchWithTimeout(pUrl, 5000);
+                        if (!res.ok) continue;
+                        const text = await res.text();
+                        let rawJson = null;
+                        try { rawJson = JSON.parse(text); } catch (_) { continue; }
+                        const json = (rawJson && typeof rawJson.contents === 'string') ? JSON.parse(rawJson.contents) : rawJson;
+                        const result = json?.chart?.result?.[0];
+                        const ts = result?.timestamp || [];
+                        const closes = result?.indicators?.quote?.[0]?.close || [];
+                        const pts = [];
+                        for (let i = 0; i < ts.length; i++) {
+                            if (typeof closes[i] === 'number' && closes[i] > 0) pts.push({ t: ts[i] * 1000, p: closes[i] });
+                        }
+                        if (pts.length > 0) return pts;
+                    } catch (e) {}
+                }
+                return null;
+            }
+
+            async function fetchEquity1m(f) {
+                if (f.symbol === 'NVDA') { const p = await fetchBinancePerp1m('NVDAUSDT'); if (p) return p; }
+                else if (f.symbol === 'ASML') { const p = await fetchBinancePerp1m('ASMLUSDT'); if (p) return p; }
+                else if (f.symbol === 'LUNR') { const p = await fetchOkx1m('LUNR-USDT-SWAP'); if (p) return p; }
+                return fetchYahoo1m(f.yahoo);
+            }
+
+            function priceAtTime(pts, tMs, fallback) {
+                if (!pts || !pts.length) return fallback;
+                let last = pts[0].p;
+                for (let i = 0; i < pts.length; i++) {
+                    if (pts[i].t <= tMs) last = pts[i].p;
+                    else break;
+                }
+                return last;
+            }
 
             try {
-                const [btcRes, paxgRes] = await Promise.all([
+                const [btcRes, paxgRes, ...eqHistories] = await Promise.all([
                     fetchWithTimeout('https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=180', 5000),
-                    fetchWithTimeout('https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=1m&limit=180', 5000)
+                    fetchWithTimeout('https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=1m&limit=180', 5000),
+                    ...eqFactors.map(f => fetchEquity1m(f))
                 ]);
                 if (btcRes.ok && paxgRes.ok) {
                     const btcK = await btcRes.json();
@@ -931,8 +982,10 @@
                     if (len > 0) {
                         h3Labels.length = 0; h3Data.length = 0;
                         for (let i = 0; i < len; i++) {
-                            const d = new Date(btcK[i][0]);
-                            const nav = fixedUsd + (btc ? parseFloat(btcK[i][4]) * btc.units : 0) + (xau ? parseFloat(paxgK[i][4]) * xau.units : 0);
+                            const tMs = btcK[i][0];
+                            const d = new Date(tMs);
+                            let nav = (btc ? parseFloat(btcK[i][4]) * btc.units : 0) + (xau ? parseFloat(paxgK[i][4]) * xau.units : 0);
+                            eqFactors.forEach((f, idx) => { nav += toUsd(priceAtTime(eqHistories[idx], tMs, f.price) * f.units, f.ccy); });
                             h3Labels.push(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`);
                             h3Data.push(nav);
                         }
@@ -964,6 +1017,7 @@
 
         async function loadLast1WeekChart() {
             const currentNav = computeTotalNav();
+            let cfHistory = [];
 
             // 1. Echte 24/7-Historie aus dem Cloudflare Worker (/history) laden
             try {
@@ -971,33 +1025,42 @@
                 const hRes = await fetchWithTimeout(`${histBase}/history`, 5000);
                 if (hRes.ok) {
                     const hList = await hRes.json();
-                    if (Array.isArray(hList) && hList.length >= 2) {
-                        w1Labels.length = 0;
-                        w1Data.length = 0;
-                        for (const pt of hList) {
-                            if (!pt || typeof pt.t !== 'number' || typeof pt.v !== 'number') continue;
-                            const d = new Date(pt.t);
-                            const dayStr = d.toLocaleDateString('en-GB', { weekday: 'short' });
-                            const hh = String(d.getHours()).padStart(2, '0');
-                            const mm = String(d.getMinutes()).padStart(2, '0');
-                            w1Labels.push(`${dayStr} ${hh}:${mm}`);
-                            w1Data.push(pt.v);
-                        }
-                        w1Data[w1Data.length - 1] = currentNav;
-                        w1Loaded = true;
-                        if (chartMode === '1w') {
-                            fxChart.data.labels = w1Labels;
-                            fxChart.data.datasets[0].data = w1Data;
-                            fxChart.data.datasets[1].data = Array(w1Data.length).fill(w1Data[0] || BASE_PRICE);
-                            fxChart.update('none');
-                            updateChartPeriodChange();
-                        }
-                        return;
+                    if (Array.isArray(hList)) {
+                        cfHistory = hList
+                            .filter(pt => pt && typeof pt.t === 'number' && typeof pt.v === 'number')
+                            .sort((a, b) => a.t - b.t);
                     }
                 }
             } catch (e) {}
 
-            // 2. Fallback (solange im Worker noch < 2 Punkte gespeichert sind): Binance/OKX/Yahoo
+            // Nur wenn bereits >= 6 Tage echte Cloudflare-Daten vorliegen, ausschließlich Cloudflare anzeigen
+            const SIX_DAYS_MS = 6 * 24 * 60 * 60 * 1000;
+            const hasFullWeekCloudflare = cfHistory.length >= 2 && (cfHistory[cfHistory.length - 1].t - cfHistory[0].t) >= SIX_DAYS_MS;
+
+            if (hasFullWeekCloudflare) {
+                w1Labels.length = 0;
+                w1Data.length = 0;
+                for (const pt of cfHistory) {
+                    const d = new Date(pt.t);
+                    const dayStr = d.toLocaleDateString('en-GB', { weekday: 'short' });
+                    const hh = String(d.getHours()).padStart(2, '0');
+                    const mm = String(d.getMinutes()).padStart(2, '0');
+                    w1Labels.push(`${dayStr} ${hh}:${mm}`);
+                    w1Data.push(pt.v);
+                }
+                w1Data[w1Data.length - 1] = currentNav;
+                w1Loaded = true;
+                if (chartMode === '1w') {
+                    fxChart.data.labels = w1Labels;
+                    fxChart.data.datasets[0].data = w1Data;
+                    fxChart.data.datasets[1].data = Array(w1Data.length).fill(w1Data[0] || BASE_PRICE);
+                    fxChart.update('none');
+                    updateChartPeriodChange();
+                }
+                return;
+            }
+
+            // 2. Bisherige 1W-Ansicht (Binance/OKX/Yahoo) laden + vorhandene Cloudflare-Punkte für die jüngsten Stunden übernehmen
             const btc = BASKET_FACTORS.find(f => f.cgId === 'bitcoin' || f.symbol === 'BTC/USD');
             const xau = BASKET_FACTORS.find(f => f.cgId === 'pax-gold' || f.symbol === 'XAU/USD');
             const eqFactors = BASKET_FACTORS.filter(f => f.yahoo);
@@ -1072,13 +1135,23 @@
                     const len = Math.min(btcK.length, paxgK.length);
                     if (len > 0) {
                         w1Labels.length = 0; w1Data.length = 0;
+                        const cfStart = cfHistory.length > 0 ? cfHistory[0].t : Infinity;
                         for (let i = 0; i < len; i++) {
                             const tMs = btcK[i][0];
+                            if (tMs >= cfStart) break;
                             const d = new Date(tMs);
                             let nav = (btc ? parseFloat(btcK[i][4]) * btc.units : 0) + (xau ? parseFloat(paxgK[i][4]) * xau.units : 0);
                             eqFactors.forEach((f, idx) => { nav += toUsd(priceAtTime(eqHistories[idx], tMs, f.price) * f.units, f.ccy); });
                             w1Labels.push(`${d.toLocaleDateString('en-GB', { weekday: 'short' })} ${String(d.getHours()).padStart(2, '0')}:00`);
                             w1Data.push(nav);
+                        }
+                        for (const pt of cfHistory) {
+                            const d = new Date(pt.t);
+                            const dayStr = d.toLocaleDateString('en-GB', { weekday: 'short' });
+                            const hh = String(d.getHours()).padStart(2, '0');
+                            const mm = String(d.getMinutes()).padStart(2, '0');
+                            w1Labels.push(`${dayStr} ${hh}:${mm}`);
+                            w1Data.push(pt.v);
                         }
                         w1Data[w1Data.length - 1] = currentNav;
                         w1Loaded = true;
