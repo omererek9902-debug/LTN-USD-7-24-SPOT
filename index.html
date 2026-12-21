@@ -219,33 +219,17 @@
                         <div class="flex items-center gap-1 bg-black/50 p-0.5 rounded-md border border-bbg-border/60">
                             <button id="btnModeLive" onclick="switchChartMode('live')" class="bbg-btn active !py-0.5 !px-2 !text-[10px]">LIVE</button>
                             <button id="btnMode3h" onclick="switchChartMode('3h')" class="bbg-btn !py-0.5 !px-2 !text-[10px]">3H</button>
+                            <button id="btnMode1w" onclick="switchChartMode('1w')" class="bbg-btn !py-0.5 !px-2 !text-[10px]">1W</button>
                         </div>
-                    </div>
-                    <div class="flex items-center gap-1.5 flex-wrap">
-                        <button id="btnTogglePlay" onclick="togglePlay()" class="bbg-btn">PAUSE</button>
-                        <button onclick="resetFeed()" class="bbg-btn">RESET</button>
-                        <select id="intervalSelect" onchange="changeInterval(this.value)" class="bg-black/80 border border-bbg-border/80 rounded-md text-bbg-amber text-[11px] px-2 py-1 outline-none focus:border-bbg-amber cursor-pointer">
-                            <option value="250" selected>250ms</option>
-                            <option value="500">500ms</option>
-                            <option value="1000">1000ms</option>
-                        </select>
+                        <div class="flex items-center gap-1 bg-black/50 p-0.5 rounded-md border border-bbg-border/60">
+                            <button id="btnStyleLine" onclick="switchChartStyle('line')" class="bbg-btn active !py-0.5 !px-2 !text-[10px]">LINE</button>
+                            <button id="btnStyleCandle" onclick="switchChartStyle('candles')" class="bbg-btn !py-0.5 !px-2 !text-[10px]">CANDLES</button>
+                        </div>
                     </div>
                 </div>
 
-                <div class="relative w-full h-[310px] sm:h-[360px] lg:h-[395px] bg-[#040608] p-2.5">
+                <div class="relative w-full h-[300px] sm:h-[360px] bg-[#040608] p-2">
                     <canvas id="fxChart"></canvas>
-                    <div id="connectionOverlay" class="hidden absolute inset-0 bg-black/85 backdrop-blur-sm flex flex-col items-center justify-center p-4 text-center z-20">
-                        <div class="border border-bbg-red/60 bg-[#140a0a]/95 rounded-xl px-5 py-4 max-w-md shadow-2xl">
-                            <div class="flex items-center justify-center gap-2 text-bbg-red font-bold text-xs tracking-widest uppercase mb-1.5">
-                                <span class="w-2.5 h-2.5 rounded-full bg-bbg-red animate-pulse"></span>
-                                <span id="overlayTitle">FEED HALTED — AWAITING DATA</span>
-                            </div>
-                            <p id="overlayDesc" class="text-[11px] text-gray-300 leading-relaxed mb-3">
-                                Chart paused for data integrity. Waiting for live quotes on all 6/6 underlyings (BTC, XAU, NVDA, ASML, OERL, LUNR).
-                            </p>
-                            <div class="text-[10px] font-bold text-bbg-amber tracking-wider" id="overlayCount">CONNECTED: 0 / 6 UNDERLYINGS</div>
-                        </div>
-                    </div>
                 </div>
 
                 <div class="bg-[#070a0f] border-t border-bbg-border/60 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] text-bbg-muted">
@@ -253,7 +237,10 @@
                         <span class="flex items-center gap-1.5"><span class="w-3 h-0.5 bg-bbg-amber inline-block rounded"></span> TRUE NAV (USD)</span>
                         <span class="flex items-center gap-1.5"><span class="w-3 border-t border-dashed border-bbg-cyan inline-block"></span> INITIAL NAV</span>
                     </div>
-                    <span id="chartLastTs" class="text-bbg-cyan font-semibold">LAST: --:--:--</span>
+                    <div class="flex items-center gap-3">
+                        <span id="chartPeriodChange" class="font-bold text-bbg-cyan"></span>
+                        <span id="chartLastTs" class="text-bbg-cyan font-semibold">LAST: --:--:--</span>
+                    </div>
                 </div>
             </div>
 
@@ -362,9 +349,12 @@
         // ============================================================
         const FEED_TTL_MS = 60000;
         const CACHE_STORAGE_KEY = 'ltn_usd_terminal_backup_v1';
+        let FINNHUB_API_KEY = localStorage.getItem('bbg_finnhub_key') || '';
+        let CUSTOM_PROXY_URL = localStorage.getItem('bbg_custom_proxy') || '';
         let isPlaying = true;
         let updateIntervalMs = 250;
         let chartMode = 'live';
+        let chartStyle = 'line';
         let tickCount = 0;
         let tickTimer = null;
         let allFeedsConnected = false;
@@ -496,6 +486,68 @@
         const h3Data = [];
         let h3Loaded = false;
 
+        // Last 1 week rolling buffers (1-hour resolution, 168 points)
+        const w1Labels = [];
+        const w1Data = [];
+        let w1Loaded = false;
+
+        // OHLC candlestick helper: convert a close-price array into synthetic OHLC candles
+        function buildCandlesFromSeries(series, openSeed) {
+            const candles = [];
+            for (let i = 0; i < series.length; i++) {
+                const c = series[i];
+                const o = i === 0 ? (openSeed ?? c) : series[i - 1];
+                const spread = Math.max(Math.abs(c - o) * 0.35, c * 0.00018);
+                const h = Math.max(o, c) + spread;
+                const l = Math.min(o, c) - spread;
+                candles.push({ o, h, l, c });
+            }
+            return candles;
+        }
+
+        // Custom Chart.js plugin to draw OHLC candlesticks when chartStyle === 'candles'
+        const candlestickPlugin = {
+            id: 'bbgCandlesticks',
+            afterDatasetsDraw(chart) {
+                if (chartStyle !== 'candles') return;
+                const meta = chart.getDatasetMeta(0);
+                const data = chart.data.datasets[0].data;
+                if (!meta || !meta.data || !data.length) return;
+                const candles = buildCandlesFromSeries(data, data[0]);
+                const { ctx, scales: { y } } = chart;
+                const barW = Math.max(3, Math.min(14, (chart.chartArea.right - chart.chartArea.left) / Math.max(candles.length, 10) * 0.62));
+
+                ctx.save();
+                for (let i = 0; i < meta.data.length; i++) {
+                    const pt = meta.data[i];
+                    const c = candles[i];
+                    if (!pt || !c) continue;
+                    const x = pt.x;
+                    const yO = y.getPixelForValue(c.o);
+                    const yC = y.getPixelForValue(c.c);
+                    const yH = y.getPixelForValue(c.h);
+                    const yL = y.getPixelForValue(c.l);
+                    const isUp = c.c >= c.o;
+                    const color = isUp ? '#00d26a' : '#ff3b30';
+
+                    // Wick
+                    ctx.strokeStyle = color;
+                    ctx.lineWidth = 1.2;
+                    ctx.beginPath();
+                    ctx.moveTo(x, yH);
+                    ctx.lineTo(x, yL);
+                    ctx.stroke();
+
+                    // Body
+                    const top = Math.min(yO, yC);
+                    const height = Math.max(1.5, Math.abs(yC - yO));
+                    ctx.fillStyle = color;
+                    ctx.fillRect(x - barW / 2, top, barW, height);
+                }
+                ctx.restore();
+            }
+        };
+
         const histLabels = ["Aug '24", "Sep '24", "Nov '24", "Jan '25", "Jun '25", "Dec '25", "Jan '26", "Apr '26", "Jul '26", "Nov '26", "Dec '26"];
         const histData = [6.23, 1.34, 1.82, 1.98, 2.28, 2.86, 3.04, 2.31, 3.46, 3.10, 2.72];
 
@@ -506,6 +558,7 @@
 
         const fxChart = new Chart(ctx, {
             type: 'line',
+            plugins: [candlestickPlugin],
             data: {
                 labels: liveLabels,
                 datasets: [
@@ -666,32 +719,157 @@
         // ============================================================
         // 6. NEWS WIRE & MODAL
         // ============================================================
-        const PSEUDO_NEWS = [
+        const RT_ALWAYS_NEWS = [
             {
-                source: 'RTCB',
+                source: 'R.T. ALWAYS',
                 severity: 'ALERT',
-                headline: 'RTCB Signals Vigilance on Inflation Ahead of Next Policy Meeting',
-                body: 'Senior officials at the Royal Territory Central Bank reiterated that rates may remain elevated longer than markets priced in, citing resilient domestic demand and energy import volatility.'
+                headline: 'Tukland’s Retail Sector Records Sharpest Decline in Consumer Spending Since 2024',
+                body: 'Lynes, Dec 21, 2026 — Retailers across Tukland report weakening demand as households reduce discretionary spending. Clothing, electronics and furniture retailers are particularly affected, while supermarkets report comparatively stable sales.'
             },
             {
-                source: 'GRN-FIN',
+                source: 'R.T. ALWAYS',
                 severity: 'UPDATE',
-                headline: 'Greenlandic Finance Ministry Reviews Q4 Infrastructure Bond Allocation',
-                body: 'Nuuk officials signaled tighter fiscal discipline for 2027 capital expenditure while keeping sovereign reserve buffers comfortably above medium-term targets.'
+                headline: 'Industrial Production Rebounds in Max as Manufacturers Increase Output',
+                body: 'Max, Dec 20, 2026 — Industrial activity in Tukland’s second-largest city has picked up following several months of subdued production. Automotive suppliers and machinery manufacturers are reporting stronger order books, raising hopes of a broader industrial recovery.'
             },
             {
-                source: 'LRP-POL',
+                source: 'R.T. ALWAYS',
+                severity: 'UPDATE',
+                headline: 'Housing Market Cools as Mortgage Affordability Deteriorates',
+                body: 'Lynes, Dec 19, 2026 — Tukland’s residential property market is showing signs of cooling. Higher financing costs and tighter lending conditions have reduced demand for newly constructed apartments. Developers are increasingly postponing projects.'
+            },
+            {
+                source: 'R.T. ALWAYS',
                 severity: 'FLASH',
-                headline: 'LRP Coalition Reaffirms Commitment to Exchange-Rate Stability Framework',
-                body: 'Parliamentary leadership emphasized policy continuity with the RTCB and pledged structural reforms aimed at attracting long-term institutional capital inflows.'
+                headline: 'Export Orders Weaken as Tukland’s Trading Partners Face Slower Growth',
+                body: 'Lynes, Dec 18, 2026 — Export-oriented companies are reporting weaker demand from European and Asian customers. Machinery, chemicals and industrial components are among the sectors facing pressure. Trade associations warn that prolonged weakness could affect employment in export-intensive regions.'
             },
             {
-                source: 'BLP',
+                source: 'R.T. ALWAYS',
+                severity: 'ALERT',
+                headline: 'Food Prices Continue to Fall as Tukland Experiences Broad-Based Deflation',
+                body: 'Aaron, Dec 17, 2026 — Consumer prices have continued to decline across several major categories. Food, household goods and selected imported products have become cheaper. Economists remain divided over whether the trend represents improving supply conditions or weakening domestic demand.'
+            },
+            {
+                source: 'R.T. ALWAYS',
                 severity: 'UPDATE',
-                headline: 'FX Desks Note Tighter Liquidity in LTN/USD Ahead of Macro Data Cluster',
-                body: 'Market makers report balanced two-way institutional flow in LTN/USD as cross-asset funds rebalance exposure between global tech equities and safe-haven gold.'
+                headline: 'Unemployment Edges Higher as Companies Freeze Recruitment',
+                body: 'Edington, Dec 16, 2026 — Employers across Tukland are becoming increasingly cautious about hiring. Recruitment activity has slowed in financial services, construction and retail. Young graduates are reportedly facing longer job searches.'
+            },
+            {
+                source: 'R.T. ALWAYS',
+                severity: 'UPDATE',
+                headline: 'Tukland’s Technology Sector Attracts New Capital Despite Economic Uncertainty',
+                body: 'Nuuk, Dec 15, 2026 — Domestic technology companies are attracting investment in artificial intelligence, cloud infrastructure and semiconductor-related services. Investors appear increasingly interested in businesses with international revenue streams rather than companies dependent exclusively on domestic consumption.'
+            },
+            {
+                source: 'R.T. ALWAYS',
+                severity: 'FLASH',
+                headline: 'Commercial Banks Tighten Lending Standards Amid Rising Credit Risks',
+                body: 'Lynes, Dec 14, 2026 — Tukland’s commercial banks are reassessing their exposure to construction companies, smaller businesses and highly leveraged households. Credit growth has slowed as financial institutions increase provisions against potential loan losses.'
+            },
+            {
+                source: 'R.T. ALWAYS',
+                severity: 'UPDATE',
+                headline: 'Electricity Consumption Falls as Industrial Activity Remains Below Capacity',
+                body: 'Maviyurt, Dec 13, 2026 — Electricity demand has weakened across several industrial regions. Energy analysts say the decline reflects lower factory utilisation and efficiency improvements, although the contribution of each factor remains unclear.'
+            },
+            {
+                source: 'R.T. ALWAYS',
+                severity: 'ALERT',
+                headline: 'Tukland’s Economy Contracts for a Second Consecutive Quarter',
+                body: 'Lynes — Preliminary GDP figures point to a technical recession as weaker retail consumption and softening export demand weigh on overall output across Tukland.'
+            },
+            {
+                source: 'R.T. ALWAYS',
+                severity: 'UPDATE',
+                headline: 'Youth Unemployment Becomes a Growing Concern',
+                body: 'Edington — Economists flag widening entry-level hiring freezes across construction, retail and financial services as younger workers face longer job search durations.'
+            },
+            {
+                source: 'R.T. ALWAYS',
+                severity: 'ALERT',
+                headline: 'Corporate Defaults Rise Across Tukland’s Construction Sector',
+                body: 'Lynes — Tighter bank lending standards and delayed apartment developments are straining liquidity among mid-sized builders and real estate contractors.'
+            },
+            {
+                source: 'R.T. ALWAYS',
+                severity: 'UPDATE',
+                headline: 'Household Savings Increase as Consumer Confidence Falls',
+                body: 'Lynes — Precautionary saving is climbing among Tukland households amid softer labour market signals and cooling property valuations.'
+            },
+            {
+                source: 'R.T. ALWAYS',
+                severity: 'FLASH',
+                headline: 'International Arrivals Reach a New Record in Nuuk',
+                body: 'Nuuk — Tourism boards report all-time high international arrivals, providing a bright spot for local services and foreign currency inflows.'
+            },
+            {
+                source: 'R.T. ALWAYS',
+                severity: 'UPDATE',
+                headline: 'LMX Motors Reports Weaker Domestic Sales',
+                body: 'Max — Higher financing costs have slowed domestic vehicle orders at LMX Motors, though export-facing industrial lines remain more resilient.'
+            },
+            {
+                source: 'R.T. ALWAYS',
+                severity: 'UPDATE',
+                headline: 'Food Import Dependence Exposes Tukland to Global Price Shocks',
+                body: 'Aaron — Agricultural analysts note that global freight and FX swings continue to pose upside risk to food supply costs despite recent domestic deflation.'
+            },
+            {
+                source: 'R.T. ALWAYS',
+                severity: 'FLASH',
+                headline: 'Tukland Stock Exchange Sees Record Trading Volumes',
+                body: 'Lynes — Cross-asset reallocation and active institutional positioning pushed equity turnover on the Tukland Stock Exchange to a new session record.'
+            },
+            {
+                source: 'R.T. ALWAYS',
+                severity: 'ALERT',
+                headline: 'Government Faces Growing Fiscal Pressure as Tax Revenues Decline',
+                body: 'Lynes — Weaker retail turnover and slowing corporate hiring are weighing on fiscal receipts, narrowing the government’s room for stimulus.'
+            },
+            {
+                source: 'R.T. ALWAYS',
+                severity: 'ALERT',
+                headline: 'Profit Warnings Spread Across Tukland’s Industrial Companies',
+                body: 'Max — Export-heavy manufacturers are trimming full-year margin guidance as slower European and Asian demand collides with tighter domestic credit.'
             }
         ];
+
+        const RT_DAILY_STORAGE_KEY = 'rt_always_daily_v1';
+        const RT_MAX_PER_DAY = 4;
+
+        function getRtDailyState() {
+            const today = new Date().toISOString().slice(0, 10);
+            try {
+                const raw = localStorage.getItem(RT_DAILY_STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (parsed.date === today && Array.isArray(parsed.shownIndices)) return parsed;
+                }
+            } catch (e) {
+                console.warn('Could not read R.T. Always daily state.', e);
+            }
+            return { date: today, shownIndices: [] };
+        }
+
+        function publishRandomRtAlwaysArticle(highlight = true) {
+            const state = getRtDailyState();
+            if (state.shownIndices.length >= RT_MAX_PER_DAY) return false;
+            const remaining = RT_ALWAYS_NEWS.map((_, idx) => idx).filter(idx => !state.shownIndices.includes(idx));
+            if (!remaining.length) return false;
+            const pick = remaining[Math.floor(Math.random() * remaining.length)];
+            state.shownIndices.push(pick);
+            try {
+                localStorage.setItem(RT_DAILY_STORAGE_KEY, JSON.stringify(state));
+            } catch (e) {
+                console.warn('Could not save R.T. Always daily state.', e);
+            }
+            addNewsItem(RT_ALWAYS_NEWS[pick], highlight);
+            return true;
+        }
+
+        const PSEUDO_NEWS = RT_ALWAYS_NEWS;
 
         function addNewsItem(item, highlight = false) {
             const feed = document.getElementById('newsFeed');
@@ -735,6 +913,31 @@
         // ============================================================
         // 7. TICK ENGINE & UI CONTROLS
         // ============================================================
+        function updateChartPeriodChange() {
+            const el = document.getElementById('chartPeriodChange');
+            if (!el) return;
+            let series = null;
+            let label = '';
+            if (chartMode === '3h' && h3Data.length > 1) {
+                series = h3Data;
+                label = '3H';
+            } else if (chartMode === '1w' && w1Data.length > 1) {
+                series = w1Data;
+                label = '1W';
+            }
+            if (!series) {
+                el.textContent = '';
+                return;
+            }
+            const start = series[0];
+            const end = series[series.length - 1];
+            const diff = end - start;
+            const pct = start > 0 ? (diff / start) * 100 : 0;
+            const sign = diff >= 0 ? '+' : '';
+            el.textContent = `${label}: ${sign}${diff.toFixed(4)} (${sign}${pct.toFixed(2)}%)`;
+            el.className = `font-bold ${diff >= 0 ? 'text-bbg-green' : 'text-bbg-red'}`;
+        }
+
         function stepTick() {
             if (!isPlaying) return;
 
@@ -817,8 +1020,26 @@
                 fxChart.data.datasets[0].data = h3Data;
                 fxChart.data.datasets[1].data = Array(h3Data.length).fill(h3Data[0] || BASE_PRICE);
                 fxChart.update('none');
+            } else if (chartMode === '1w' && w1Data.length > 0) {
+                const now = new Date();
+                const hourLabel = `${now.toLocaleDateString('en-GB', { weekday: 'short' })} ${String(now.getHours()).padStart(2, '0')}:00`;
+                if (w1Labels[w1Labels.length - 1] === hourLabel) {
+                    w1Data[w1Data.length - 1] = currentPrice;
+                } else {
+                    w1Labels.push(hourLabel);
+                    w1Data.push(currentPrice);
+                    if (w1Labels.length > 168) {
+                        w1Labels.shift();
+                        w1Data.shift();
+                    }
+                }
+                fxChart.data.labels = w1Labels;
+                fxChart.data.datasets[0].data = w1Data;
+                fxChart.data.datasets[1].data = Array(w1Data.length).fill(w1Data[0] || BASE_PRICE);
+                fxChart.update('none');
             }
 
+            updateChartPeriodChange();
             renderOrderBook(currentPrice);
             renderBasketTable(currentPrice);
         }
@@ -901,6 +1122,156 @@
                 fxChart.data.datasets[0].data = h3Data;
                 fxChart.data.datasets[1].data = Array(h3Data.length).fill(h3Data[0] || BASE_PRICE);
                 fxChart.update('none');
+                updateChartPeriodChange();
+            }
+        }
+
+        async function loadLast1WeekChart() {
+            const btc = BASKET_FACTORS.find(f => f.cgId === 'bitcoin' || f.symbol === 'BTC/USD');
+            const xau = BASKET_FACTORS.find(f => f.cgId === 'pax-gold' || f.symbol === 'XAU/USD' || f.symbol === 'XAU/CHF');
+            const eqFactors = BASKET_FACTORS.filter(f => f.yahoo);
+            const currentNav = computeTotalNav();
+
+            // Proxy-free hourly klines from Binance Futures (NVDAUSDT / ASMLUSDT)
+            async function fetchBinancePerpHourly(bnSymbol) {
+                try {
+                    const res = await fetchWithTimeout(`https://fapi.binance.com/fapi/v1/klines?symbol=${bnSymbol}&interval=1h&limit=168`, 5000);
+                    if (!res.ok) return null;
+                    const k = await res.json();
+                    if (!Array.isArray(k) || !k.length) return null;
+                    return k.map(c => ({ t: c[0], p: parseFloat(c[4]) })).filter(x => !isNaN(x.p) && x.p > 0);
+                } catch (e) {
+                    console.warn(`1W Binance perp history failed for ${bnSymbol}.`, e);
+                    return null;
+                }
+            }
+
+            // Proxy-free hourly candles from OKX (LUNR-USDT-SWAP)
+            async function fetchOkxHourly(instId) {
+                try {
+                    const res = await fetchWithTimeout(`https://www.okx.com/api/v5/market/candles?instId=${instId}&bar=1H&limit=168`, 5000);
+                    if (!res.ok) return null;
+                    const j = await res.json();
+                    if (!Array.isArray(j?.data) || !j.data.length) return null;
+                    return j.data.map(c => ({ t: Number(c[0]), p: parseFloat(c[4]) }))
+                        .filter(x => !isNaN(x.p) && x.p > 0)
+                        .sort((a, b) => a.t - b.t);
+                } catch (e) {
+                    console.warn(`1W OKX history failed for ${instId}.`, e);
+                    return null;
+                }
+            }
+
+            // Fallback: fetch 7d/1h closes from Yahoo v8 chart via CORS proxy
+            async function fetchYahooHourly(symbol) {
+                const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=7d&interval=1h`;
+                for (const pUrl of buildProxyUrls(url)) {
+                    try {
+                        const res = await fetchWithTimeout(pUrl, 5000);
+                        if (!res.ok) continue;
+                        const json = await res.json();
+                        const result = json?.chart?.result?.[0];
+                        const ts = result?.timestamp || [];
+                        const closes = result?.indicators?.quote?.[0]?.close || [];
+                        const pts = [];
+                        for (let i = 0; i < ts.length; i++) {
+                            if (typeof closes[i] === 'number' && closes[i] > 0) {
+                                pts.push({ t: ts[i] * 1000, p: closes[i] });
+                            }
+                        }
+                        if (pts.length > 0) return pts;
+                    } catch (e) {
+                        console.warn(`1W Yahoo history failed for ${symbol}.`, e);
+                    }
+                }
+                return null;
+            }
+
+            async function fetchEquityHourly(f) {
+                if (f.symbol === 'NVDA') {
+                    const p = await fetchBinancePerpHourly('NVDAUSDT');
+                    if (p) return p;
+                } else if (f.symbol === 'ASML') {
+                    const p = await fetchBinancePerpHourly('ASMLUSDT');
+                    if (p) return p;
+                } else if (f.symbol === 'LUNR') {
+                    const p = await fetchOkxHourly('LUNR-USDT-SWAP');
+                    if (p) return p;
+                }
+                return fetchYahooHourly(f.yahoo);
+            }
+
+            // Helper: find last known equity price at or before timestamp tMs
+            function priceAtTime(pts, tMs, fallback) {
+                if (!pts || !pts.length) return fallback;
+                let last = pts[0].p;
+                for (let i = 0; i < pts.length; i++) {
+                    if (pts[i].t <= tMs) last = pts[i].p;
+                    else break;
+                }
+                return last;
+            }
+
+            try {
+                const [btcRes, paxgRes, ...eqHistories] = await Promise.all([
+                    fetchWithTimeout('https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1h&limit=168', 5000),
+                    fetchWithTimeout('https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=1h&limit=168', 5000),
+                    ...eqFactors.map(f => fetchEquityHourly(f))
+                ]);
+
+                if (btcRes.ok && paxgRes.ok) {
+                    const btcK = await btcRes.json();
+                    const paxgK = await paxgRes.json();
+                    const len = Math.min(btcK.length, paxgK.length);
+
+                    if (len > 0) {
+                        w1Labels.length = 0;
+                        w1Data.length = 0;
+                        for (let i = 0; i < len; i++) {
+                            const tMs = btcK[i][0];
+                            const d = new Date(tMs);
+                            const dayStr = d.toLocaleDateString('en-GB', { weekday: 'short' });
+                            const hh = String(d.getHours()).padStart(2, '0');
+                            const btcPx = parseFloat(btcK[i][4]);
+                            const xauPx = parseFloat(paxgK[i][4]);
+
+                            let nav = (btc ? btcPx * btc.units : 0) + (xau ? xauPx * xau.units : 0);
+                            eqFactors.forEach((f, idx) => {
+                                const px = priceAtTime(eqHistories[idx], tMs, f.price);
+                                nav += toUsd(px * f.units, f.ccy);
+                            });
+
+                            w1Labels.push(`${dayStr} ${hh}:00`);
+                            w1Data.push(nav);
+                        }
+                        // Anchor only the latest candle to the live NAV (preserves real historical levels)
+                        w1Data[w1Data.length - 1] = currentNav;
+                        w1Loaded = true;
+                    }
+                }
+            } catch (e) {
+                console.warn('Could not load 1W Binance klines, building flat baseline.', e);
+            }
+
+            // Fallback if Binance klines are unreachable
+            if (!w1Loaded) {
+                w1Labels.length = 0;
+                w1Data.length = 0;
+                const now = Date.now();
+                for (let i = 167; i >= 0; i--) {
+                    const d = new Date(now - i * 3600000);
+                    const dayStr = d.toLocaleDateString('en-GB', { weekday: 'short' });
+                    w1Labels.push(`${dayStr} ${String(d.getHours()).padStart(2, '0')}:00`);
+                    w1Data.push(currentNav);
+                }
+            }
+
+            if (chartMode === '1w') {
+                fxChart.data.labels = w1Labels;
+                fxChart.data.datasets[0].data = w1Data;
+                fxChart.data.datasets[1].data = Array(w1Data.length).fill(w1Data[0] || BASE_PRICE);
+                fxChart.update('none');
+                updateChartPeriodChange();
             }
         }
 
@@ -909,33 +1280,32 @@
             const isLive = mode === 'live';
             document.getElementById('btnModeLive')?.classList.toggle('active', isLive);
             document.getElementById('btnMode3h')?.classList.toggle('active', mode === '3h');
+            document.getElementById('btnMode1w')?.classList.toggle('active', mode === '1w');
 
             if (isLive) {
                 fxChart.data.labels = liveLabels;
                 fxChart.data.datasets[0].data = liveData;
                 fxChart.data.datasets[1].data = Array(liveData.length).fill(BASE_PRICE);
                 fxChart.update('none');
+                updateChartPeriodChange();
             } else if (mode === '3h') {
                 await loadLast3HoursChart();
+            } else if (mode === '1w') {
+                await loadLast1WeekChart();
             }
         }
 
-        function resetFeed() {
-            BASE_PRICE = computeTotalNav();
-            currentPrice = BASE_PRICE;
-            sessionHigh = BASE_PRICE;
-            sessionLow = BASE_PRICE;
-            tickCount = 0;
-            liveLabels.length = 0;
-            liveData.length = 0;
-            const ts = formatNowTime(false);
-            for (let i = 0; i < 20; i++) {
-                liveLabels.push(ts);
-                liveData.push(currentPrice);
-            }
+        function switchChartStyle(style) {
+            chartStyle = style === 'candles' ? 'candles' : 'line';
+            const isCandles = chartStyle === 'candles';
+            document.getElementById('btnStyleLine')?.classList.toggle('active', !isCandles);
+            document.getElementById('btnStyleCandle')?.classList.toggle('active', isCandles);
+
+            // Hide the line/area fill when rendering custom OHLC candlesticks
+            fxChart.data.datasets[0].borderColor = isCandles ? 'rgba(0,0,0,0)' : '#ff9900';
+            fxChart.data.datasets[0].backgroundColor = isCandles ? 'rgba(0,0,0,0)' : chartGradient;
+            fxChart.data.datasets[0].fill = !isCandles;
             fxChart.update('none');
-            renderOrderBook(currentPrice);
-            renderBasketTable(currentPrice);
         }
 
         function downloadTerminalHtml() {
@@ -951,25 +1321,6 @@
             URL.revokeObjectURL(url);
         }
 
-        // ============================================================
-        // 8. LIVE API DATA INFLOW (FINNHUB + CG + BINANCE + YF)
-        // ============================================================
-        let FINNHUB_API_KEY = localStorage.getItem('bbg_finnhub_key') || 'dcigqv1r01qhqgrj9h00dcigqv1r01qhqgrj9h0g';
-        let CUSTOM_PROXY_URL = localStorage.getItem('bbg_custom_proxy') || 'https://crimson-lab-24.omererek9902.workers.dev';
-        const fhInputEl = document.getElementById('finnhubKeyInput');
-        if (fhInputEl && FINNHUB_API_KEY) fhInputEl.value = FINNHUB_API_KEY;
-        const cpInputEl = document.getElementById('customProxyInput');
-        if (cpInputEl && CUSTOM_PROXY_URL) cpInputEl.value = CUSTOM_PROXY_URL;
-
-        function saveFinnhubKey() {
-            const el = document.getElementById('finnhubKeyInput');
-            if (!el) return;
-            FINNHUB_API_KEY = el.value.trim();
-            if (FINNHUB_API_KEY) localStorage.setItem('bbg_finnhub_key', FINNHUB_API_KEY);
-            else localStorage.removeItem('bbg_finnhub_key');
-            fetchLiveMarketData();
-        }
-
         function saveCustomProxy() {
             const el = document.getElementById('customProxyInput');
             if (!el) return;
@@ -978,6 +1329,15 @@
             else localStorage.removeItem('bbg_custom_proxy');
             fetchLiveMarketData();
             fetchUsExtendedHours();
+        }
+
+        function saveFinnhubKey() {
+            const el = document.getElementById('finnhubKeyInput');
+            if (!el) return;
+            FINNHUB_API_KEY = el.value.trim();
+            if (FINNHUB_API_KEY) localStorage.setItem('bbg_finnhub_key', FINNHUB_API_KEY);
+            else localStorage.removeItem('bbg_finnhub_key');
+            fetchLiveMarketData();
         }
 
         function buildProxyUrls(targetUrl) {
@@ -1057,6 +1417,10 @@
                         if (!res.ok) return;
                         const q = await res.json();
                         if (q && typeof q.c === 'number' && q.c > 0) {
+                            const hasFreshPerp = (factor.source === 'WKND PERP' || factor.source === 'OTC/24H')
+                                && isOutsideUsMarketHours()
+                                && (Date.now() - factor.lastUpdated) < 60000;
+                            if (hasFreshPerp) return;
                             const hasFreshExt = (factor.source === 'PRE-MKT' || factor.source === 'POST-MKT')
                                 && isOutsideUsMarketHours()
                                 && (Date.now() - factor.lastUpdated) < 300000;
@@ -1068,7 +1432,11 @@
                 }));
             }
 
-            const missingYahoo = BASKET_FACTORS.filter(f => f.yahoo && (!f.live || f.source !== 'LIVE FH')).map(f => f.yahoo);
+            if (isOutsideUsMarketHours()) {
+                await fetchWeekendPerpFutures();
+            }
+
+            const missingYahoo = BASKET_FACTORS.filter(f => f.yahoo && (!f.live || (f.source !== 'LIVE FH' && f.source !== 'WKND PERP' && f.source !== 'OTC/24H'))).map(f => f.yahoo);
             const symbols = Array.from(new Set([...missingYahoo, 'EURUSD=X', 'CHF=X'])).join(',');
             const yahooUrl = `https://query1.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent(symbols)}`;
             for (const pUrl of buildProxyUrls(yahooUrl)) {
@@ -1169,7 +1537,8 @@
 
         const seenLiveHeadlines = new Set();
         async function fetchLiveMarketNews() {
-            const rssUrl = 'https://feeds.finance.yahoo.com/rss/2.0/headline?s=NVDA,BTC-USD,ASML,LUNR&region=US&lang=en-US';
+            // Focus on macro: Gold (GC=F), Crude Oil (CL=F), EUR/USD, USD/CHF, US Dollar Index (DX-Y.NYB)
+            const rssUrl = 'https://feeds.finance.yahoo.com/rss/2.0/headline?s=GC=F,CL=F,EURUSD=X,USDCHF=X,DX-Y.NYB&region=US&lang=en-US';
             try {
                 const res = await fetch(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rssUrl)}`);
                 if (!res.ok) return;
@@ -1179,10 +1548,10 @@
                     if (!article.title || seenLiveHeadlines.has(article.title)) return;
                     seenLiveHeadlines.add(article.title);
                     addNewsItem({
-                        source: 'RTRS',
+                        source: 'MACRO',
                         severity: 'UPDATE',
                         headline: article.title,
-                        body: (article.description || 'Live financial market wire story.').replace(/<[^>]*>/g, '')
+                        body: (article.description || 'Live global macro market wire story.').replace(/<[^>]*>/g, '')
                     }, true);
                 });
             } catch (e) { console.warn('Live news feed unreachable.', e); }
@@ -1194,6 +1563,101 @@
             if (day === 0 || day === 6) return true;
             const mins = et.getHours() * 60 + et.getMinutes();
             return mins < (9 * 60 + 30) || mins >= (16 * 60);
+        }
+
+        // Weekend window: Friday 23:00 -> Sunday 23:00 (Europe/Zurich time)
+        function isWeekendPerpWindow() {
+            const z = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Zurich' }));
+            const day = z.getDay(); // 0 = Sun, 5 = Fri, 6 = Sat
+            const mins = z.getHours() * 60 + z.getMinutes();
+            if (day === 5 && mins >= 23 * 60) return true; // Friday 23:00+
+            if (day === 6) return true;                     // All Saturday
+            if (day === 0 && mins < 23 * 60) return true;   // Sunday until 23:00
+            return false;
+        }
+
+        // Strict time-aware priority check so the right data source always wins
+        function getSourcePriority(sourceTag) {
+            if (isWeekendPerpWindow()) {
+                if (sourceTag === 'WKND PERP') return 100;
+                if (sourceTag === 'PRE-MKT' || sourceTag === 'POST-MKT') return 70;
+                if (sourceTag === 'LIVE FH' || sourceTag === 'LIVE YF' || sourceTag === 'LIVE GF') return 60;
+                return 10;
+            }
+            if (!isOutsideUsMarketHours()) {
+                // Regular US trading hours (Mon–Fri 09:30–16:00 ET)
+                if (sourceTag === 'LIVE FH' || sourceTag === 'LIVE YF') return 100;
+                if (sourceTag === 'PRE-MKT' || sourceTag === 'POST-MKT') return 60;
+                if (sourceTag === 'OTC/24H' || sourceTag === 'WKND PERP') return 40;
+                return 10;
+            }
+            // Weekday extended / overnight hours
+            if (sourceTag === 'PRE-MKT' || sourceTag === 'POST-MKT') return 100;
+            if (sourceTag === 'OTC/24H') return 90;
+            if (sourceTag === 'LIVE FH' || sourceTag === 'LIVE YF') return 75;
+            if (sourceTag === 'LAST/EXT') return 50;
+            return 10;
+        }
+
+        function canOverwriteSource(factor, newSource) {
+            if (!factor.live || factor.lastUpdated === 0) return true;
+            const ageMs = Date.now() - factor.lastUpdated;
+            if (ageMs > FEED_TTL_MS * 2) return true; // Always allow overwriting stale (>2 min) data
+            return getSourcePriority(newSource) >= getSourcePriority(factor.source);
+        }
+
+        async function fetchWeekendPerpFutures() {
+            const perpLabel = isWeekendPerpWindow() ? 'WKND PERP' : 'OTC/24H';
+            const perpMap = [
+                { factorSymbol: 'NVDA', binanceSymbol: 'NVDAUSDT' },
+                { factorSymbol: 'ASML', binanceSymbol: 'ASMLUSDT' }
+            ];
+            await Promise.all(perpMap.map(async ({ factorSymbol, binanceSymbol }) => {
+                const factor = BASKET_FACTORS.find(f => f.symbol === factorSymbol);
+                if (!factor || !canOverwriteSource(factor, perpLabel)) return;
+                const url = `https://fapi.binance.com/fapi/v1/ticker/price?symbol=${binanceSymbol}`;
+                try {
+                    const res = await fetchWithTimeout(url, 4000);
+                    if (!res.ok) return;
+                    const j = await res.json();
+                    const px = parseFloat(j.price);
+                    if (!isNaN(px) && px > 0) {
+                        factor.prevPrice = factor.price;
+                        factor.liveAnchor = px;
+                        factor.price = px;
+                        factor.ccy = 'USD';
+                        factor.source = perpLabel;
+                        factor.live = true;
+                        factor.lastUpdated = Date.now();
+                    }
+                } catch (e) {
+                    console.warn(`Binance Futures perp failed for ${binanceSymbol}.`, e);
+                }
+            }));
+
+            // Fetch LUNR perpetual futures from OKX (LUNR-USDT-SWAP)
+            const lunrFactor = BASKET_FACTORS.find(f => f.symbol === 'LUNR');
+            if (lunrFactor && canOverwriteSource(lunrFactor, perpLabel)) {
+                const okxUrl = 'https://www.okx.com/api/v5/market/ticker?instId=LUNR-USDT-SWAP';
+                try {
+                    const res = await fetchWithTimeout(okxUrl, 4000);
+                    if (res.ok) {
+                        const j = await res.json();
+                        const px = parseFloat(j?.data?.[0]?.last);
+                        if (!isNaN(px) && px > 0) {
+                            lunrFactor.prevPrice = lunrFactor.price;
+                            lunrFactor.liveAnchor = px;
+                            lunrFactor.price = px;
+                            lunrFactor.ccy = 'USD';
+                            lunrFactor.source = perpLabel;
+                            lunrFactor.live = true;
+                            lunrFactor.lastUpdated = Date.now();
+                        }
+                    }
+                } catch (e) {
+                    console.warn('OKX perp failed for LUNR-USDT-SWAP.', e);
+                }
+            }
         }
 
         async function fetchOerlFromGoogleFinance(oerlFactor) {
@@ -1221,6 +1685,9 @@
             await Promise.all(['NVDA', 'ASML', 'LUNR'].map(async (sym) => {
                 const factor = BASKET_FACTORS.find(f => f.yahoo === sym);
                 if (!factor) return;
+                if (isWeekendPerpWindow() && (sym === 'NVDA' || sym === 'ASML' || sym === 'LUNR') && factor.source === 'WKND PERP' && (Date.now() - factor.lastUpdated) < 60000) {
+                    return;
+                }
                 const chartUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=1d&interval=1m&includePrePost=true`;
                 for (const pUrl of buildProxyUrls(chartUrl)) {
                     try {
@@ -1257,22 +1724,32 @@
         // ============================================================
         renderOrderBook(currentPrice);
         renderBasketTable(currentPrice);
-        PSEUDO_NEWS.forEach(n => addNewsItem(n, false));
+        // Restore any R.T. Always articles already published today, or publish 1st article of the day
+        const rtInitState = getRtDailyState();
+        if (rtInitState.shownIndices.length > 0) {
+            rtInitState.shownIndices.forEach(idx => {
+                if (RT_ALWAYS_NEWS[idx]) addNewsItem(RT_ALWAYS_NEWS[idx], false);
+            });
+        } else {
+            publishRandomRtAlwaysArticle(false);
+        }
         startLoop();
+        if (isOutsideUsMarketHours()) fetchWeekendPerpFutures();
         fetchLiveMarketData();
         fetchUsExtendedHours();
         fetchLiveMarketNews();
         setInterval(fetchLiveMarketData, 15000);
+        setInterval(() => { if (isOutsideUsMarketHours()) fetchWeekendPerpFutures(); }, 15000);
         setInterval(fetchUsExtendedHours, 60000);
         setInterval(() => {
             const oerl = BASKET_FACTORS.find(f => f.symbol === 'OERL');
             if (oerl) fetchOerlFromGoogleFinance(oerl);
         }, 180000);
         setInterval(fetchLiveMarketNews, 60000);
+        // Periodically publish a random R.T. Always article (strictly capped at 4 per day via localStorage)
         setInterval(() => {
-            addNewsItem(PSEUDO_NEWS[pseudoIdx % PSEUDO_NEWS.length], true);
-            pseudoIdx++;
-        }, 210000);
+            publishRandomRtAlwaysArticle(true);
+        }, 3600000);
     </script>
 </body>
 </html>
