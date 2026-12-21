@@ -963,10 +963,44 @@
         }
 
         async function loadLast1WeekChart() {
+            const currentNav = computeTotalNav();
+
+            // 1. Echte 24/7-Historie aus dem Cloudflare Worker (/history) laden
+            try {
+                const histBase = (CUSTOM_PROXY_URL || 'https://crimson-lab-24.omererek9902.workers.dev').replace(/\/+$/, '');
+                const hRes = await fetchWithTimeout(`${histBase}/history`, 5000);
+                if (hRes.ok) {
+                    const hList = await hRes.json();
+                    if (Array.isArray(hList) && hList.length >= 2) {
+                        w1Labels.length = 0;
+                        w1Data.length = 0;
+                        for (const pt of hList) {
+                            if (!pt || typeof pt.t !== 'number' || typeof pt.v !== 'number') continue;
+                            const d = new Date(pt.t);
+                            const dayStr = d.toLocaleDateString('en-GB', { weekday: 'short' });
+                            const hh = String(d.getHours()).padStart(2, '0');
+                            const mm = String(d.getMinutes()).padStart(2, '0');
+                            w1Labels.push(`${dayStr} ${hh}:${mm}`);
+                            w1Data.push(pt.v);
+                        }
+                        w1Data[w1Data.length - 1] = currentNav;
+                        w1Loaded = true;
+                        if (chartMode === '1w') {
+                            fxChart.data.labels = w1Labels;
+                            fxChart.data.datasets[0].data = w1Data;
+                            fxChart.data.datasets[1].data = Array(w1Data.length).fill(w1Data[0] || BASE_PRICE);
+                            fxChart.update('none');
+                            updateChartPeriodChange();
+                        }
+                        return;
+                    }
+                }
+            } catch (e) {}
+
+            // 2. Fallback (solange im Worker noch < 2 Punkte gespeichert sind): Binance/OKX/Yahoo
             const btc = BASKET_FACTORS.find(f => f.cgId === 'bitcoin' || f.symbol === 'BTC/USD');
             const xau = BASKET_FACTORS.find(f => f.cgId === 'pax-gold' || f.symbol === 'XAU/USD');
             const eqFactors = BASKET_FACTORS.filter(f => f.yahoo);
-            const currentNav = computeTotalNav();
 
             async function fetchBinancePerpHourly(bnSymbol) {
                 try {
