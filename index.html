@@ -716,11 +716,11 @@
         // 6. NEWS WIRE & MODAL
         // ============================================================
         const RT_ALWAYS_NEWS = [
-            { source: 'R.T. ALWAYS', severity: 'ALERT', headline: 'Tukland’s Retail Sector Records Sharpest Decline in Consumer Spending Since 2024', body: 'Lynes, Dec 21, 2026 — Retailers across Tukland report weakening demand as households reduce discretionary spending.' },
-            { source: 'R.T. ALWAYS', severity: 'UPDATE', headline: 'Industrial Production Rebounds in Max as Manufacturers Increase Output', body: 'Max, Dec 20, 2026 — Industrial activity in Tukland’s second-largest city has picked up following several months of subdued production.' },
-            { source: 'R.T. ALWAYS', severity: 'UPDATE', headline: 'Housing Market Cools as Mortgage Affordability Deteriorates', body: 'Lynes, Dec 19, 2026 — Tukland’s residential property market is showing signs of cooling amid higher financing costs.' },
-            { source: 'R.T. ALWAYS', severity: 'FLASH', headline: 'Export Orders Weaken as Tukland’s Trading Partners Face Slower Growth', body: 'Lynes, Dec 18, 2026 — Export-oriented companies are reporting weaker demand from European and Asian customers.' },
-            { source: 'R.T. ALWAYS', severity: 'ALERT', headline: 'Food Prices Continue to Fall as Tukland Experiences Broad-Based Deflation', body: 'Aaron, Dec 17, 2026 — Consumer prices have continued to decline across several major categories.' }
+            { source: 'R.T. ALWAYS', severity: 'ALERT', headline: 'Household Buying Delays Persist in Lynes as -7% YTD Deflation Tests Retail Margins', body: 'Lynes, Dec 21, 2026 — Desks note consumers postponing durable purchases across Lynes, complicating revenue visibility for domestic chains despite lower headline prices. [Market commentary; ref: 2.94 USD/LTN]' },
+            { source: 'R.T. ALWAYS', severity: 'UPDATE', headline: 'Max Factories Weigh Export Softness Against Input-Cost Relief', body: 'Max, Dec 20, 2026 — Manufacturers in Tukland’s industrial hub report mixed order books as softer European and Asian demand offsets pockets of cheaper raw materials.' },
+            { source: 'R.T. ALWAYS', severity: 'UPDATE', headline: 'Traders Track RTCB Credibility at 81.11% as 7.50% Rate Meets Negative CPI', body: 'Lynes, Dec 19, 2026 — Real-rate dynamics remain a focal point for FX desks balancing central-bank credibility against deflationary pressure and USD 700bn reference reserves.' },
+            { source: 'R.T. ALWAYS', severity: 'FLASH', headline: 'Credit Conditions Stay Selective in Aaron and Lynes Amid Housing Cooling', body: 'Aaron, Dec 18, 2026 — Mortgage affordability and tighter underwriting continue to cap near-term property turnover outside core commercial hubs.' },
+            { source: 'R.T. ALWAYS', severity: 'ALERT', headline: 'Corporate Treasurers Hedge FX Gaps as Post-2023 GDP Adjustment Lingers', body: 'Lynes, Dec 17, 2026 — Following the shift from USD 12.3tn (2023) to USD 8.2tn (2026), importers and exporters are prioritizing shorter hedge tenors and LRP–ALP policy signals.' }
         ];
 
         const RT_DAILY_STORAGE_KEY = 'rt_always_daily_v1';
@@ -801,29 +801,62 @@
                 .sort((a, b) => Math.abs(b.contributionPct) - Math.abs(a.contributionPct));
         }
 
-        function buildSituationalVolAlert(direction, movePct, windowVolPct, topDrivers) {
-            const primary = topDrivers[0]?.symbol || 'LTN';
-            const secondary = topDrivers[1]?.symbol || 'FX';
+        let lastBlpVolTemplateId = null;
+
+        function buildSituationalVolAlert(direction, movePct, windowVolPct, topDrivers, triggerType = 'VOL_SPIKE') {
+            const isUp = direction === 'UP';
             const absMove = Math.abs(movePct).toFixed(2);
             const volStr = windowVolPct.toFixed(2);
-            const isUp = direction === 'UP';
+            const secondary = topDrivers[0]?.symbol || 'global basket';
 
+            // Reserve-FX co-movement rule: LTN/USD UP -> FX reserves surge; DOWN -> FX reserves fall.
             const templates = [
                 {
-                    headline: `BREAKING: LTN Volatility Spikes (${isUp ? '+' : '-'}${absMove}%) as Markets Digest Quarterly Inflation Print`,
-                    body: `Trading desks report heightened intraday nervousness around LTN/USD (rolling range ${volStr}%). Early positioning reflects repricing after quarterly inflation figures, with ${primary} and ${secondary} leading basket flow.`
+                    id: 'DOWN_SPIKE_LYNES',
+                    dirs: ['DOWN'],
+                    triggers: ['VOL_SPIKE', 'TREND_MOVE'],
+                    headline: `LTN/USD Swings Lower (${movePct.toFixed(2)}%); FX Reserves Track Spot Down on Lynes Retail Nervousness`,
+                    body: `Intraday dispersion widened (range ${volStr}%) as desks priced -7% YTD deflationary demand risks and concurrent reserve-valuation pressure; RTCB 7.50% rate and credibility (81.11% ref.) stay in focus. [Commentary only; ref: 2.94 USD, reserves: 700bn USD]`
                 },
                 {
-                    headline: `BREAKING: Unrest in LTN/USD After Hot Core CPI & Rate-Path Repricing`,
-                    body: `Order-book depth thinned briefly as LTN moved ${isUp ? 'higher' : 'lower'} by ${absMove}% against its short-term reference. Macro desks cite shifting rate expectations and cross-asset hedging across ${primary}.`
+                    id: 'DOWN_TREND_MAX',
+                    dirs: ['DOWN'],
+                    triggers: ['TREND_MOVE', 'VOL_SPIKE'],
+                    headline: `Leton Extends Slide as FX Reserves Contract With Spot; Max Orders in Focus`,
+                    body: `Sustained selling keeps balance-sheet reserve co-movement negative alongside the USD 8.2tn GDP adjustment while traders reassess industrial momentum in Max and regional funding in Aaron.`
                 },
                 {
-                    headline: `BREAKING: LTN Swings ${isUp ? '+' : '-'}${absMove}% Amid Thin Liquidity & Cross-Asset Rebalancing`,
-                    body: `Elevated realized volatility (${volStr}%) triggered automated rebalancing in the LTN basket. Flow monitors highlight ${primary} alongside ${secondary} as primary transmission channels.`
+                    id: 'UP_SPIKE_CRED',
+                    dirs: ['UP'],
+                    triggers: ['VOL_SPIKE', 'TREND_MOVE'],
+                    headline: `LTN/USD Rebounds in Choppy Trade (${absMove}%), Lifting FX Reserve Valuation`,
+                    body: `Two-way positioning cleared near Tukland's 81.11% RTCB credibility anchor, pulling FX reserve estimates higher in tandem with spot without confirming new official releases.`
+                },
+                {
+                    id: 'UP_TREND_CARRY',
+                    dirs: ['UP'],
+                    triggers: ['TREND_MOVE', 'VOL_SPIKE'],
+                    headline: `LTN/USD Firms in Steady Leg; FX Reserves Surge in Tandem`,
+                    body: `Stabilisation bets and carry positioning lift both spot and FX reserve co-movement across Lynes and the LRP–ALP policy backdrop, though food-price deflation tempers follow-through.`
+                },
+                {
+                    id: 'HYBRID_SECONDARY',
+                    dirs: ['UP', 'DOWN'],
+                    triggers: ['VOL_SPIKE', 'TREND_MOVE'],
+                    hybrid: true,
+                    headline: `Rate & Reserve Repricing Leads LTN/USD ${isUp ? 'Surge' : 'Pullback'}; Basket Flows Secondary`,
+                    body: `Domestic monetary trade-offs and ${isUp ? 'upward' : 'downward'} FX reserve co-movement remain the primary lens (range ${volStr}%), with offshore ${secondary} hedging acting only as a secondary amplifier.`
                 }
             ];
 
-            const pick = templates[Math.floor(Math.random() * templates.length)];
+            let pool = templates.filter(t => t.dirs.includes(direction) && t.triggers.includes(triggerType));
+            if (pool.length > 1 && lastBlpVolTemplateId) {
+                const filtered = pool.filter(t => t.id !== lastBlpVolTemplateId);
+                if (filtered.length) pool = filtered;
+            }
+            const pick = pool[Math.floor(Math.random() * pool.length)] || templates[0];
+            lastBlpVolTemplateId = pick.id;
+
             return {
                 source: 'BLP VOL',
                 severity: 'ALERT',
@@ -849,12 +882,11 @@
             const windowRangePct = oldest > 0 ? ((maxV - minV) / oldest) * 100 : 0;
             const netMovePct = oldest > 0 ? ((latest - oldest) / oldest) * 100 : 0;
 
-            const isVolatile =
-                windowRangePct >= VOL_WATCH_CONFIG.spikeThresholdPct ||
-                Math.abs(netMovePct) >= VOL_WATCH_CONFIG.trendThresholdPct;
+            const isSpike = windowRangePct >= VOL_WATCH_CONFIG.spikeThresholdPct;
+            const isTrend = Math.abs(netMovePct) >= VOL_WATCH_CONFIG.trendThresholdPct;
+            if (!isSpike && !isTrend) return;
 
-            if (!isVolatile) return;
-
+            const triggerType = isTrend && Math.abs(netMovePct) >= windowRangePct ? 'TREND_MOVE' : 'VOL_SPIKE';
             const direction = netMovePct >= 0 ? 'UP' : 'DOWN';
             const now = Date.now();
             const cooldownExpired = (now - lastVolAlertAt) >= VOL_WATCH_CONFIG.cooldownMs;
@@ -866,7 +898,7 @@
             lastVolAlertDirection = direction;
 
             const topDrivers = getTopBasketDrivers();
-            const alertItem = buildSituationalVolAlert(direction, netMovePct, windowRangePct, topDrivers);
+            const alertItem = buildSituationalVolAlert(direction, netMovePct, windowRangePct, topDrivers, triggerType);
             addNewsItem(alertItem, true);
         }
 
@@ -988,7 +1020,6 @@
             renderOrderBook(currentPrice);
             renderBasketTable(currentPrice);
 
-            // Nur bei echten Live-Anker-Updates (nicht bei jedem 250ms Micro-Tick) auswerten
             if (tickCount % 60 === 0) {
                 evaluateVolatilityAlert(currentPrice, 'LIVE_ANCHOR');
             }
@@ -998,7 +1029,6 @@
             const currentNav = computeTotalNav();
             let cfHistory = [];
 
-            // 1. Echte 24/7-Historie aus dem Cloudflare Worker (/history) laden
             try {
                 const histBase = (CUSTOM_PROXY_URL || 'https://crimson-lab-24.omererek9902.workers.dev').replace(/\/+$/, '');
                 const hRes = await fetchWithTimeout(`${histBase}/history`, 5000);
@@ -1012,7 +1042,6 @@
                 }
             } catch (e) {}
 
-            // Nur wenn bereits >= 6 Tage echte Cloudflare-Daten vorliegen, ausschließlich Cloudflare anzeigen
             const SIX_DAYS_MS = 6 * 24 * 60 * 60 * 1000;
             const hasFullWeekCloudflare = cfHistory.length >= 2 && (cfHistory[cfHistory.length - 1].t - cfHistory[0].t) >= SIX_DAYS_MS;
 
@@ -1039,7 +1068,6 @@
                 return;
             }
 
-            // 2. Bisherige 1W-Ansicht (Binance/OKX/Yahoo) laden + vorhandene Cloudflare-Punkte für die jüngsten Stunden übernehmen
             const btc = BASKET_FACTORS.find(f => f.cgId === 'bitcoin' || f.symbol === 'BTC/USD');
             const xau = BASKET_FACTORS.find(f => f.cgId === 'pax-gold' || f.symbol === 'XAU/USD');
             const eqFactors = BASKET_FACTORS.filter(f => f.yahoo);
@@ -1455,7 +1483,6 @@
 
             if (isOutsideUsMarketHours()) await fetchWeekendPerpFutures();
 
-            // Guarantee regular-hours feed (LIVE YF) for NVDA/ASML/LUNR if Finnhub didn't update them
             if (!isOutsideUsMarketHours()) {
                 const usMissing = BASKET_FACTORS.filter(f =>
                     (f.symbol === 'NVDA' || f.symbol === 'ASML' || f.symbol === 'LUNR') &&
