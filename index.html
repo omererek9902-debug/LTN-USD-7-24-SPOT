@@ -1210,7 +1210,7 @@
                 } catch (e) {}
             }
 
-            if (FINNHUB_API_KEY) {
+            if (FINNHUB_API_KEY && !isOutsideUsMarketHours()) {
                 const eqFactors = BASKET_FACTORS.filter(f => f.yahoo);
                 await Promise.all(eqFactors.map(async (factor) => {
                     try {
@@ -1266,6 +1266,25 @@
             if (oerl && (!oerl.live || (Date.now() - oerl.lastUpdated) > 180000)) {
                 const ok = await fetchOerlFromYahooV8(oerl);
                 if (!ok) await fetchOerlFromGoogleFinance(oerl);
+            }
+
+            if (!xauLoaded && xau) {
+                try {
+                    const bnXau = await fetchWithTimeout('https://api.binance.com/api/v3/ticker/price?symbol=PAXGUSDT', 4000);
+                    if (bnXau.ok) {
+                        const j = await bnXau.json();
+                        const px = parseFloat(j.price);
+                        if (!isNaN(px) && px > 0) {
+                            xau.prevPrice = xau.price;
+                            xau.liveAnchor = px;
+                            xau.price = px;
+                            xau.source = 'LIVE BN';
+                            xau.live = true;
+                            xau.lastUpdated = Date.now();
+                            xauLoaded = true;
+                        }
+                    }
+                } catch (e) {}
             }
 
             const fallbackNow = Date.now();
