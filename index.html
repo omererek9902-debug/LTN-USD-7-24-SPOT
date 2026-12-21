@@ -363,16 +363,24 @@
         let pseudoIdx = 0;
         let initialLiveSynced = false;
 
-        const FX_RATES = {
-            EURUSD: 1.0719,
-            USDCHF: 0.8677
+        // Situativer Volatilitäts-Wächter (Breaking News bei erhöhter LTN-Schwankung)
+        const VOL_WATCH_CONFIG = {
+            windowSize: 24,            // Letzte Live-Ticks / Referenzen für Rolling-Volatilität
+            spikeThresholdPct: 0.45,   // % Abweichung zum Anker / Fenster für Breaking News
+            trendThresholdPct: 0.85,   // % kumulative Bewegung für Richtungs-Meldung
+            cooldownMs: 15 * 60 * 1000 // Max. 1 Breaking News pro 15 Min. (Spam-Schutz)
         };
+        const volRecentNavs = [];
+        let lastVolAlertAt = 0;
+        let lastVolAlertDirection = null;
+
+        const FX_RATES = { EURUSD: 1.0719, USDCHF: 0.8677 };
 
         const BASKET_FACTORS = [
-            { symbol: 'BTC/USD', name: 'Bitcoin',             units: 0.0000175,  ccy: 'USD', price: 44636.00, prevPrice: 44636.00, liveAnchor: 44636.00, cgId: 'bitcoin',  yahoo: null,      source: 'INIT', live: false, lastUpdated: 0, beta: 0.60 },
-            { symbol: 'XAU/USD', name: 'Gold Spot (PAXG)',    units: 0.00006809, ccy: 'USD', price: 3652.00,  prevPrice: 3652.00,  liveAnchor: 3652.00,  cgId: 'pax-gold', yahoo: null,      source: 'INIT', live: false, lastUpdated: 0, beta: -0.25 },
-            { symbol: 'NVDA',    name: 'NVIDIA Corp',         units: 0.006,      ccy: 'USD', price: 137.77,   prevPrice: 137.77,   liveAnchor: 137.77,   cgId: null,       yahoo: 'NVDA',    source: 'INIT', live: false, lastUpdated: 0, beta: 1.15 },
-            { symbol: 'ASML',    name: 'ASML Holding',        units: 0.0003,     ccy: 'EUR', price: 1298.20,  prevPrice: 1298.20,  liveAnchor: 1298.20,  cgId: null,       yahoo: 'ASML',    source: 'INIT', live: false, lastUpdated: 0, beta: 1.00 },
+            { symbol: 'BTC/USD', name: 'Bitcoin Spot', units: 0.0000175, ccy: 'USD', price: 44600, prevPrice: 44600, liveAnchor: 44600, cgId: 'bitcoin', yahoo: null, source: 'INIT', live: false, lastUpdated: 0, beta: 1.45 },
+            { symbol: 'XAU/USD', name: 'Gold (PAXG)', units: 0.00006809, ccy: 'USD', price: 3650, prevPrice: 3650, liveAnchor: 3650, cgId: 'pax-gold', yahoo: null, source: 'INIT', live: false, lastUpdated: 0, beta: 0.35 },
+            { symbol: 'NVDA', name: 'NVIDIA Corp', units: 0.006, ccy: 'USD', price: 141.22, prevPrice: 141.22, liveAnchor: 141.22, cgId: null, yahoo: 'NVDA', source: 'INIT', live: false, lastUpdated: 0, beta: 1.15 },
+            { symbol: 'ASML', name: 'ASML Holding', units: 0.0003, ccy: 'USD', price: 1434.43, prevPrice: 1434.43, liveAnchor: 1434.43, cgId: null, yahoo: 'ASML', source: 'INIT', live: false, lastUpdated: 0, beta: 0.95 },
             { symbol: 'OERL',    name: 'OC Oerlikon Corp',    units: 0.06,       ccy: 'CHF', price: 4.61,     prevPrice: 4.61,     liveAnchor: 4.61,     cgId: null,       yahoo: 'OERL.SW', source: 'INIT', live: false, lastUpdated: 0, beta: 0.45 },
             { symbol: 'LUNR',    name: 'Intuitive Machines',  units: 0.026,      ccy: 'USD', price: 9.37,     prevPrice: 9.37,     liveAnchor: 9.37,     cgId: null,       yahoo: 'LUNR',    source: 'INIT', live: false, lastUpdated: 0, beta: 1.30 }
         ];
@@ -781,6 +789,87 @@
             modal.classList.remove('flex');
         }
 
+        function getTopBasketDrivers() {
+            const total = Math.max(computeTotalNav(), 0.0001);
+            return BASKET_FACTORS
+                .map(f => {
+                    const usdVal = toUsd(f.price * f.units, f.ccy);
+                    const deltaPct = f.prevPrice > 0 ? ((f.price - f.prevPrice) / f.prevPrice) * 100 : 0;
+                    const contributionPct = (usdVal / total) * deltaPct;
+                    return { symbol: f.symbol, weightPct: (usdVal / total) * 100, deltaPct, contributionPct };
+                })
+                .sort((a, b) => Math.abs(b.contributionPct) - Math.abs(a.contributionPct));
+        }
+
+        function buildSituationalVolAlert(direction, movePct, windowVolPct, topDrivers) {
+            const primary = topDrivers[0]?.symbol || 'LTN';
+            const secondary = topDrivers[1]?.symbol || 'FX';
+            const absMove = Math.abs(movePct).toFixed(2);
+            const volStr = windowVolPct.toFixed(2);
+            const isUp = direction === 'UP';
+
+            const templates = [
+                {
+                    headline: `BREAKING: LTN Volatility Spikes (${isUp ? '+' : '-'}${absMove}%) as Markets Digest Quarterly Inflation Print`,
+                    body: `Trading desks report heightened intraday nervousness around LTN/USD (rolling range ${volStr}%). Early positioning reflects repricing after quarterly inflation figures, with ${primary} and ${secondary} leading basket flow.`
+                },
+                {
+                    headline: `BREAKING: Unrest in LTN/USD After Hot Core CPI & Rate-Path Repricing`,
+                    body: `Order-book depth thinned briefly as LTN moved ${isUp ? 'higher' : 'lower'} by ${absMove}% against its short-term reference. Macro desks cite shifting rate expectations and cross-asset hedging across ${primary}.`
+                },
+                {
+                    headline: `BREAKING: LTN Swings ${isUp ? '+' : '-'}${absMove}% Amid Thin Liquidity & Cross-Asset Rebalancing`,
+                    body: `Elevated realized volatility (${volStr}%) triggered automated rebalancing in the LTN basket. Flow monitors highlight ${primary} alongside ${secondary} as primary transmission channels.`
+                }
+            ];
+
+            const pick = templates[Math.floor(Math.random() * templates.length)];
+            return {
+                source: 'BLP VOL',
+                severity: 'ALERT',
+                headline: pick.headline,
+                body: `${pick.body} [Live NAV: $${currentPrice.toFixed(4)}]`
+            };
+        }
+
+        function evaluateVolatilityAlert(navValue, sourceTag = 'TICK') {
+            if (typeof navValue !== 'number' || !isFinite(navValue) || navValue <= 0) return;
+
+            volRecentNavs.push({ t: Date.now(), v: navValue, src: sourceTag });
+            if (volRecentNavs.length > VOL_WATCH_CONFIG.windowSize) {
+                volRecentNavs.shift();
+            }
+            if (volRecentNavs.length < 6) return;
+
+            const oldest = volRecentNavs[0].v;
+            const latest = volRecentNavs[volRecentNavs.length - 1].v;
+            const minV = Math.min(...volRecentNavs.map(x => x.v));
+            const maxV = Math.max(...volRecentNavs.map(x => x.v));
+
+            const windowRangePct = oldest > 0 ? ((maxV - minV) / oldest) * 100 : 0;
+            const netMovePct = oldest > 0 ? ((latest - oldest) / oldest) * 100 : 0;
+
+            const isVolatile =
+                windowRangePct >= VOL_WATCH_CONFIG.spikeThresholdPct ||
+                Math.abs(netMovePct) >= VOL_WATCH_CONFIG.trendThresholdPct;
+
+            if (!isVolatile) return;
+
+            const direction = netMovePct >= 0 ? 'UP' : 'DOWN';
+            const now = Date.now();
+            const cooldownExpired = (now - lastVolAlertAt) >= VOL_WATCH_CONFIG.cooldownMs;
+            const directionFlipped = lastVolAlertDirection && lastVolAlertDirection !== direction && (now - lastVolAlertAt) > 120000;
+
+            if (!cooldownExpired && !directionFlipped) return;
+
+            lastVolAlertAt = now;
+            lastVolAlertDirection = direction;
+
+            const topDrivers = getTopBasketDrivers();
+            const alertItem = buildSituationalVolAlert(direction, netMovePct, windowRangePct, topDrivers);
+            addNewsItem(alertItem, true);
+        }
+
         // ============================================================
         // 7. TICK ENGINE & UI CONTROLS
         // ============================================================
@@ -898,120 +987,10 @@
             updateChartPeriodChange();
             renderOrderBook(currentPrice);
             renderBasketTable(currentPrice);
-        }
 
-        function startLoop() {
-            if (tickTimer) clearInterval(tickTimer);
-            tickTimer = setInterval(stepTick, updateIntervalMs);
-        }
-
-        async function loadLast3HoursChart() {
-            const btc = BASKET_FACTORS.find(f => f.cgId === 'bitcoin' || f.symbol === 'BTC/USD');
-            const xau = BASKET_FACTORS.find(f => f.cgId === 'pax-gold' || f.symbol === 'XAU/USD');
-            const eqFactors = BASKET_FACTORS.filter(f => f.yahoo);
-            const currentNav = computeTotalNav();
-
-            async function fetchBinancePerp1m(bnSymbol) {
-                try {
-                    const res = await fetchWithTimeout(`https://fapi.binance.com/fapi/v1/klines?symbol=${bnSymbol}&interval=1m&limit=180`, 5000);
-                    if (!res.ok) return null;
-                    const k = await res.json();
-                    return Array.isArray(k) ? k.map(c => ({ t: c[0], p: parseFloat(c[4]) })).filter(x => !isNaN(x.p) && x.p > 0) : null;
-                } catch (e) { return null; }
-            }
-
-            async function fetchOkx1m(instId) {
-                try {
-                    const res = await fetchWithTimeout(`https://www.okx.com/api/v5/market/candles?instId=${instId}&bar=1m&limit=180`, 5000);
-                    if (!res.ok) return null;
-                    const j = await res.json();
-                    return Array.isArray(j?.data) ? j.data.map(c => ({ t: Number(c[0]), p: parseFloat(c[4]) })).filter(x => !isNaN(x.p) && x.p > 0).sort((a, b) => a.t - b.t) : null;
-                } catch (e) { return null; }
-            }
-
-            async function fetchYahoo1m(symbol) {
-                const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=1d&interval=1m`;
-                for (const pUrl of buildProxyUrls(url)) {
-                    try {
-                        const res = await fetchWithTimeout(pUrl, 5000);
-                        if (!res.ok) continue;
-                        const text = await res.text();
-                        let rawJson = null;
-                        try { rawJson = JSON.parse(text); } catch (_) { continue; }
-                        const json = (rawJson && typeof rawJson.contents === 'string') ? JSON.parse(rawJson.contents) : rawJson;
-                        const result = json?.chart?.result?.[0];
-                        const ts = result?.timestamp || [];
-                        const closes = result?.indicators?.quote?.[0]?.close || [];
-                        const pts = [];
-                        for (let i = 0; i < ts.length; i++) {
-                            if (typeof closes[i] === 'number' && closes[i] > 0) pts.push({ t: ts[i] * 1000, p: closes[i] });
-                        }
-                        if (pts.length > 0) return pts;
-                    } catch (e) {}
-                }
-                return null;
-            }
-
-            async function fetchEquity1m(f) {
-                if (f.symbol === 'NVDA') { const p = await fetchBinancePerp1m('NVDAUSDT'); if (p) return p; }
-                else if (f.symbol === 'ASML') { const p = await fetchBinancePerp1m('ASMLUSDT'); if (p) return p; }
-                else if (f.symbol === 'LUNR') { const p = await fetchOkx1m('LUNR-USDT-SWAP'); if (p) return p; }
-                return fetchYahoo1m(f.yahoo);
-            }
-
-            function priceAtTime(pts, tMs, fallback) {
-                if (!pts || !pts.length) return fallback;
-                let last = pts[0].p;
-                for (let i = 0; i < pts.length; i++) {
-                    if (pts[i].t <= tMs) last = pts[i].p;
-                    else break;
-                }
-                return last;
-            }
-
-            try {
-                const [btcRes, paxgRes, ...eqHistories] = await Promise.all([
-                    fetchWithTimeout('https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=180', 5000),
-                    fetchWithTimeout('https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=1m&limit=180', 5000),
-                    ...eqFactors.map(f => fetchEquity1m(f))
-                ]);
-                if (btcRes.ok && paxgRes.ok) {
-                    const btcK = await btcRes.json();
-                    const paxgK = await paxgRes.json();
-                    const len = Math.min(btcK.length, paxgK.length);
-                    if (len > 0) {
-                        h3Labels.length = 0; h3Data.length = 0;
-                        for (let i = 0; i < len; i++) {
-                            const tMs = btcK[i][0];
-                            const d = new Date(tMs);
-                            let nav = (btc ? parseFloat(btcK[i][4]) * btc.units : 0) + (xau ? parseFloat(paxgK[i][4]) * xau.units : 0);
-                            eqFactors.forEach((f, idx) => { nav += toUsd(priceAtTime(eqHistories[idx], tMs, f.price) * f.units, f.ccy); });
-                            h3Labels.push(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`);
-                            h3Data.push(nav);
-                        }
-                        const diff = currentNav - h3Data[h3Data.length - 1];
-                        for (let i = 0; i < h3Data.length; i++) h3Data[i] += diff;
-                        h3Loaded = true;
-                    }
-                }
-            } catch (e) {}
-
-            if (!h3Loaded) {
-                h3Labels.length = 0; h3Data.length = 0;
-                const now = Date.now();
-                for (let i = 179; i >= 0; i--) {
-                    const d = new Date(now - i * 60000);
-                    h3Labels.push(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`);
-                    h3Data.push(currentNav);
-                }
-            }
-
-            if (chartMode === '3h') {
-                fxChart.data.labels = h3Labels;
-                fxChart.data.datasets[0].data = h3Data;
-                fxChart.data.datasets[1].data = Array(h3Data.length).fill(h3Data[0] || BASE_PRICE);
-                fxChart.update('none');
-                updateChartPeriodChange();
+            // Nur bei echten Live-Anker-Updates (nicht bei jedem 250ms Micro-Tick) auswerten
+            if (tickCount % 60 === 0) {
+                evaluateVolatilityAlert(currentPrice, 'LIVE_ANCHOR');
             }
         }
 
@@ -1176,6 +1155,147 @@
                 fxChart.update('none');
                 updateChartPeriodChange();
             }
+        }
+
+        async function loadLast3HoursChart() {
+            const currentNav = computeTotalNav();
+            const btc = BASKET_FACTORS.find(f => f.cgId === 'bitcoin' || f.symbol === 'BTC/USD');
+            const xau = BASKET_FACTORS.find(f => f.cgId === 'pax-gold' || f.symbol === 'XAU/USD');
+            const eqFactors = BASKET_FACTORS.filter(f => f.yahoo);
+
+            async function fetchKlineSeries(url, mapFn) {
+                try {
+                    const res = await fetchWithTimeout(url, 5000);
+                    if (!res.ok) return null;
+                    const data = await res.json();
+                    const mapped = mapFn(data);
+                    return Array.isArray(mapped) && mapped.length > 0 ? mapped : null;
+                } catch (e) {
+                    return null;
+                }
+            }
+
+            async function fetchYahoo1m(symbol) {
+                const targetUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=1d&interval=1m`;
+                for (const pUrl of buildProxyUrls(targetUrl)) {
+                    try {
+                        const res = await fetchWithTimeout(pUrl, 5000);
+                        if (!res.ok) continue;
+                        const text = await res.text();
+                        let raw = null;
+                        try { raw = JSON.parse(text); } catch (_) { continue; }
+                        const json = (raw && typeof raw.contents === 'string') ? JSON.parse(raw.contents) : raw;
+                        const result = json?.chart?.result?.[0];
+                        const ts = result?.timestamp || [];
+                        const closes = result?.indicators?.quote?.[0]?.close || [];
+                        const pts = [];
+                        for (let i = 0; i < ts.length; i++) {
+                            if (typeof closes[i] === 'number' && closes[i] > 0) {
+                                pts.push({ t: ts[i] * 1000, p: closes[i] });
+                            }
+                        }
+                        if (pts.length > 0) return pts.slice(-180);
+                    } catch (e) {}
+                }
+                return null;
+            }
+
+            function priceAtTime(pts, tMs, fallback) {
+                if (!pts || !pts.length) return fallback;
+                let last = pts[0].p;
+                for (let i = 0; i < pts.length; i++) {
+                    if (pts[i].t <= tMs) last = pts[i].p;
+                    else break;
+                }
+                return last;
+            }
+
+            try {
+                const [btcPts, paxgPts, nvdaPts, asmlPts, lunrPts, oerlPts] = await Promise.all([
+                    fetchKlineSeries('https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=180', (k) =>
+                        Array.isArray(k) ? k.map(c => ({ t: c[0], p: parseFloat(c[4]) })).filter(x => x.p > 0) : null
+                    ),
+                    fetchKlineSeries('https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=1m&limit=180', (k) =>
+                        Array.isArray(k) ? k.map(c => ({ t: c[0], p: parseFloat(c[4]) })).filter(x => x.p > 0) : null
+                    ),
+                    fetchKlineSeries('https://fapi.binance.com/fapi/v1/klines?symbol=NVDAUSDT&interval=1m&limit=180', (k) =>
+                        Array.isArray(k) ? k.map(c => ({ t: c[0], p: parseFloat(c[4]) })).filter(x => x.p > 0) : null
+                    ),
+                    fetchKlineSeries('https://fapi.binance.com/fapi/v1/klines?symbol=ASMLUSDT&interval=1m&limit=180', (k) =>
+                        Array.isArray(k) ? k.map(c => ({ t: c[0], p: parseFloat(c[4]) })).filter(x => x.p > 0) : null
+                    ),
+                    fetchKlineSeries('https://www.okx.com/api/v5/market/candles?instId=LUNR-USDT-SWAP&bar=1m&limit=180', (j) =>
+                        Array.isArray(j?.data) ? j.data.map(c => ({ t: Number(c[0]), p: parseFloat(c[4]) })).filter(x => x.p > 0).sort((a, b) => a.t - b.t) : null
+                    ),
+                    fetchYahoo1m('OERL.SW')
+                ]);
+
+                const anchorPts = btcPts || paxgPts || [];
+                if (anchorPts.length > 0) {
+                    const seriesBySymbol = {
+                        'BTC/USD': btcPts,
+                        'XAU/USD': paxgPts,
+                        'NVDA': nvdaPts,
+                        'ASML': asmlPts,
+                        'LUNR': lunrPts,
+                        'OERL': oerlPts
+                    };
+
+                    h3Labels.length = 0;
+                    h3Data.length = 0;
+
+                    for (const pt of anchorPts) {
+                        const d = new Date(pt.t);
+                        h3Labels.push(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`);
+                        let nav = 0;
+                        for (const f of BASKET_FACTORS) {
+                            const px = priceAtTime(seriesBySymbol[f.symbol], pt.t, f.price);
+                            nav += toUsd(px * f.units, f.ccy);
+                        }
+                        h3Data.push(nav);
+                    }
+
+                    const lastComputed = h3Data[h3Data.length - 1] || currentNav;
+                    const scale = lastComputed > 0 ? currentNav / lastComputed : 1;
+                    for (let i = 0; i < h3Data.length; i++) {
+                        h3Data[i] = h3Data[i] * scale;
+                    }
+                    h3Data[h3Data.length - 1] = currentNav;
+                    h3Loaded = true;
+                }
+            } catch (e) {}
+
+            if (!h3Loaded || h3Data.length === 0) {
+                h3Labels.length = 0;
+                h3Data.length = 0;
+                const now = Date.now();
+                for (let i = 179; i >= 0; i--) {
+                    const d = new Date(now - i * 60000);
+                    h3Labels.push(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`);
+                    h3Data.push(currentNav);
+                }
+            }
+
+            if (chartMode === '3h') {
+                fxChart.data.labels = h3Labels;
+                fxChart.data.datasets[0].data = h3Data;
+                fxChart.data.datasets[1].data = Array(h3Data.length).fill(h3Data[0] || BASE_PRICE);
+                fxChart.update('none');
+                updateChartPeriodChange();
+            }
+        }
+
+        function startLoop() {
+            if (tickTimer) clearInterval(tickTimer);
+            isPlaying = true;
+            const dot = document.getElementById('feedStatusDot');
+            const txt = document.getElementById('feedStatusText');
+            if (dot) dot.className = 'w-2 h-2 rounded-full bg-bbg-green';
+            if (txt) {
+                txt.textContent = `FEED: ${updateIntervalMs}ms`;
+                txt.className = 'text-bbg-green font-semibold tracking-wide';
+            }
+            tickTimer = setInterval(stepTick, updateIntervalMs);
         }
 
         async function switchChartMode(mode) {
@@ -1409,6 +1529,9 @@
                 initialLiveSynced = true;
                 const liveNav = computeTotalNav();
                 BASE_PRICE = liveNav; currentPrice = liveNav; sessionHigh = liveNav; sessionLow = liveNav;
+                evaluateVolatilityAlert(liveNav, 'SYNC');
+            } else if (BASKET_FACTORS.some(f => f.live)) {
+                evaluateVolatilityAlert(computeTotalNav(), 'POLL_15S');
             }
 
             const freshCount = BASKET_FACTORS.filter(f => f.lastUpdated > 0 && (Date.now() - f.lastUpdated) <= FEED_TTL_MS).length;
