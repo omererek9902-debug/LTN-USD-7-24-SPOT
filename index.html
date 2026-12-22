@@ -244,6 +244,7 @@
         .chart-nav-status { color: #ffb000; min-height: 12px; }
         #fxChart { cursor: grab; touch-action: pan-y; }
         #fxChart.chart-panning { cursor: grabbing; }
+        .chart-time-toggle { display: none; }
         @media (min-width: 640px) { .chart-stage { height: 410px; } }
         @media (max-width: 640px) {
             header { position: relative !important; }
@@ -259,7 +260,7 @@
             .terminal-card [class*="text-[11px]"] { font-size: 13px !important; }
             #spotPrice { font-size: 30px; line-height: 1.15; }
             .chart-heading { gap: 8px; }
-            .chart-heading > [aria-label="Chart period"] { display: grid; grid-template-columns: 1fr 1fr minmax(120px, 2fr); gap: 5px; width: 100%; }
+            .chart-heading > [aria-label="Chart period"] { display: grid; grid-template-columns: 1fr 1fr minmax(105px, 1.7fr); gap: 5px; width: 100%; }
             .chart-heading > [aria-label="Chart period"] .chart-select { width: 100%; min-width: 0; min-height: 44px; font-size: 16px; }
             .chart-heading > div:last-child { display: flex; width: 100%; gap: 5px; }
             .chart-heading > div:last-child button { flex: 1 1 50%; }
@@ -267,13 +268,15 @@
             .data-info summary, .settings-compact summary { min-height: 32px; display: flex; align-items: center; }
             .chart-presets { gap: 5px; }
             .chart-presets .bbg-btn { flex: 1 0 auto; min-width: 44px; font-size: 10px; }
-            .chart-stage { height: clamp(360px, 56dvh, 520px); min-height: 360px; padding: 4px 2px; }
+            .chart-stage { height: clamp(320px, 50dvh, 440px); min-height: 320px; padding: 4px 2px; }
             .chart-nav { gap: 8px; }
             .chart-nav-controls { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 7px; min-width: 0; width: 100%; }
             .chart-nav-label { grid-column: 1 / -1; grid-row: 1; min-width: 0; white-space: normal; line-height: 1.4; font-size: 12px; }
             .chart-nav input[type="range"] { grid-column: 1 / -1; grid-row: 2; width: 100%; min-width: 0; margin: 9px 0; }
             .chart-nav-controls > button { grid-row: auto; min-width: 0; padding: 8px 3px !important; font-size: 12px !important; }
-            .chart-time-range { display: grid; grid-template-columns: minmax(0,1fr); width: 100%; gap: 7px; }
+            .chart-time-toggle { display: flex; justify-content: space-between; align-items: center; width: 100%; text-align: left; }
+            .chart-time-range { display: none; grid-template-columns: minmax(0,1fr); width: 100%; gap: 7px; }
+            .chart-nav.range-open .chart-time-range { display: grid; }
             .chart-time-range > span:first-child { grid-column: 1 / -1; }
             .chart-time-range > span:nth-of-type(2) { display: none; }
             .mobile-range-label { display: block; font-size: 12px; color: #aab3bf; }
@@ -399,7 +402,7 @@
 
                 <details class="data-info">
                     <summary>Chart data &amp; archive</summary>
-                    <p>Earlier history includes simulated and estimated values. Recorded Worker observations are used where available; gaps without data remain visible. The 3-hour view may show interpolated points between nearby recorded values. Chart times use your local time. The basket is calculated from the latest available component prices; some markets and exchange rates may be delayed. Order-book depth is simulated.</p>
+                    <p>Earlier history includes simulated and estimated values. Recorded Worker observations are used where available; gaps without data remain visible. Chart views may show interpolated points between nearby observations. Chart times use your local time. The basket is calculated from the latest available component prices; some markets and exchange rates may be delayed. Order-book depth is simulated.</p>
                     <div class="data-tools">
                         <button type="button" class="bbg-btn" onclick="document.getElementById('historyImport').click()">IMPORT HISTORY</button>
                         <input id="historyImport" type="file" accept=".json,.csv,application/json,text/csv" hidden onchange="importHistoryFile(this)">
@@ -424,7 +427,8 @@
                         <button type="button" class="bbg-btn !py-0.5 !px-2 !text-[10px] shrink-0" onclick="fitChartViewport()" title="Reset chart zoom">FIT</button>
                         <button type="button" class="bbg-btn !py-0.5 !px-2 !text-[10px] shrink-0" onclick="resetChartViewport()">LATEST</button>
                     </div>
-                    <div class="chart-time-range" aria-label="Custom chart range">
+                    <button type="button" class="bbg-btn chart-time-toggle" aria-expanded="false" aria-controls="chartCustomRange" onclick="const nav=this.closest('.chart-nav'); const open=nav.classList.toggle('range-open'); this.setAttribute('aria-expanded', String(open))">CUSTOM TIME RANGE <span aria-hidden="true">▾</span></button>
+                    <div id="chartCustomRange" class="chart-time-range" aria-label="Custom chart range">
                         <span class="text-bbg-muted font-semibold">RANGE</span>
                         <label class="mobile-range-label" for="chartRangeStart">FROM</label>
                         <input id="chartRangeStart" type="datetime-local" aria-label="Custom range start">
@@ -1127,35 +1131,43 @@
             }
         }
 
-        function buildDetailedChartSeries(series, start, size, sources, breaks) {
-            const out = { labels: [], data: [], times: [], sources: [], breaks: [] };
+        // Display-only points never enter the saved history. Keep observations and gaps intact.
+        function buildDetailedChartSeries(series, start, size, sources, breaks, isArchive = true) {
+            const out = { labels: [], data: [], times: [], positions: [], sources: [], breaks: [] };
             const first = Math.max(0, start), last = Math.min(series.data.length, first + size);
-            const append = (time, value, source, isBreak, label) => {
-                out.times.push(time); out.data.push(value); out.sources.push(source);
+            const timestamps = series.times || series.labels.map(getChartTimestamp);
+            const visibleCount = Math.max(1, last - first);
+            // Bound additional points so long timeframes stay responsive on a phone.
+            const subdivisions = Math.max(1, Math.min(isArchive ? 5 : 3, Math.floor(5000 / visibleCount)));
+            const append = (time, value, position, source, isBreak, label) => {
+                out.times.push(time); out.data.push(value); out.positions.push(position); out.sources.push(source);
                 out.breaks.push(Boolean(isBreak)); out.labels.push(label || formatChartTime(time, true));
             };
             for (let i = first; i < last; i++) {
                 let isBreak = i > first && Boolean(breaks[i]);
                 if (i > first) {
-                    const dt = series.times[i] - series.times[i - 1];
+                    const dt = timestamps[i] - timestamps[i - 1];
                     const bothRecorded = sources[i] === 'worker' && sources[i - 1] === 'worker';
-                    if (bothRecorded && dt > 6 * 60000) isBreak = true;
-                    if (!isBreak && bothRecorded && dt > 60000 && dt <= 6 * 60000) {
-                        const steps = Math.ceil(dt / 60000);
+                    const sameHourly = sources[i] === sources[i - 1] && ['simulated-hourly', 'reconstructed-site', 'simulated-transition'].includes(sources[i]);
+                    if (isArchive && bothRecorded && dt > 6 * 60000) isBreak = true;
+                    const eligible = Number.isFinite(dt) && dt > 0 && (isArchive
+                        ? (bothRecorded && dt <= 6 * 60000) || (sameHourly && dt <= 65 * 60000)
+                        : dt <= 2 * 60000);
+                    if (!isBreak && eligible && subdivisions > 1) {
+                        const steps = isArchive && bothRecorded ? Math.min(subdivisions, Math.ceil(dt / 60000)) : subdivisions;
                         const left = series.data[i - 1], right = series.data[i];
                         const amplitude = Math.min((left + right) * 0.5 * 0.00015,
                             Math.max((left + right) * 0.5 * 0.000045, Math.abs(right - left) * 0.08));
                         for (let j = 1; j < steps; j++) {
                             const fraction = j / steps;
-                            const phase = (series.times[i - 1] / 60000 % 997) * 0.7 + j * 2.3;
+                            const phase = (timestamps[i - 1] / 60000 % 997) * 0.7 + j * 2.3;
                             const variation = amplitude * Math.sin(phase) * Math.sin(Math.PI * fraction);
-                            append(series.times[i - 1] + dt * fraction,
-                                left + (right - left) * fraction + variation,
-                                'interpolated', false);
+                            append(timestamps[i - 1] + dt * fraction, left + (right - left) * fraction + variation,
+                                i - 1 + fraction, isArchive && sameHourly ? sources[i] : 'interpolated', false);
                         }
                     }
                 }
-                append(series.times[i], series.data[i], sources[i], isBreak, series.labels[i]);
+                append(timestamps[i], series.data[i], i, sources[i], isBreak, series.labels[i]);
             }
             return out;
         }
@@ -1332,7 +1344,7 @@
                             callback(value) {
                                 const compact = window.innerWidth <= 640;
                                 if (chartMode !== 'archive') {
-                                    const label = this.getLabelForValue(value);
+                                    const label = getActiveChartSeries().labels[Math.round(value)];
                                     return (compact || chartHasShortTimeWindow()) && typeof label === 'string' ? label.slice(-5) : label;
                                 }
                                 const d = new Date(Number(value));
@@ -1467,7 +1479,7 @@
                 fxChart.options.scales.x.min = Number.isFinite(firstTime) ? firstTime : 0;
                 fxChart.options.scales.x.max = Number.isFinite(lastTime) && lastTime > firstTime ? lastTime : (Number.isFinite(firstTime) ? firstTime + 60000 : 1);
             } else {
-                fxChart.options.scales.x.type = 'category';
+                fxChart.options.scales.x.type = 'linear';
                 fxChart.options.scales.x.min = chartViewport.start;
                 fxChart.options.scales.x.max = Math.max(chartViewport.start, chartViewport.start + size - 1);
             }
@@ -1496,19 +1508,14 @@
             const series = getActiveChartSeries();
             if (followLatest) chartViewport.pinnedToLatest = true;
             updateChartNavigation();
-            const view = chartMode === 'archive' && chartDetailMode === '3h'
-                ? buildDetailedChartSeries(series, chartViewport.start, getViewportSize(series.data.length), archiveSources, archiveBreaks)
-                : { ...series, sources: chartMode === 'archive' ? archiveSources : [], breaks: chartMode === 'archive' ? archiveBreaks : [] };
+            const isArchive = chartMode === 'archive';
+            const view = buildDetailedChartSeries(series, chartViewport.start, getViewportSize(series.data.length),
+                isArchive ? archiveSources : [], isArchive ? archiveBreaks : [], isArchive);
             chartRenderedSeries = view;
-            fxChart.data.labels = view.labels;
-            if (chartMode === 'archive') {
-                // Preserve real time intervals: one day occupies 96 times the width of 15 minutes.
-                fxChart.data.datasets[0].data = view.data.map((value, i) => ({ x: view.times[i], y: value }));
-                fxChart.data.datasets[1].data = view.data.map((_, i) => ({ x: view.times[i], y: series.data[0] || BASE_PRICE }));
-            } else {
-                fxChart.data.datasets[0].data = view.data;
-                fxChart.data.datasets[1].data = Array(view.data.length).fill(view.data[0] || BASE_PRICE);
-            }
+            fxChart.data.labels = series.labels;
+            // Archive x coordinates are timestamps; intraday x coordinates preserve their original indices.
+            fxChart.data.datasets[0].data = view.data.map((value, i) => ({ x: isArchive ? view.times[i] : view.positions[i], y: value }));
+            fxChart.data.datasets[1].data = view.data.map((_, i) => ({ x: isArchive ? view.times[i] : view.positions[i], y: series.data[0] || BASE_PRICE }));
             fxChart.update('none');
             updateChartPeriodChange();
         }
@@ -1519,8 +1526,7 @@
             chartViewport.start = Math.max(0, Math.min(Number(value) || 0, maxStart));
             chartViewport.pinnedToLatest = chartViewport.start >= maxStart;
             updateQuickRangeButtons(chartDetailMode === '3h' ? '3h' : null);
-            if (chartMode === 'archive' && chartDetailMode === '3h') renderActiveChart(false);
-            else { updateChartNavigation(); fxChart.update('none'); updateChartPeriodChange(); }
+            renderActiveChart(false);
         }
 
         function resetChartViewport() {
@@ -1944,10 +1950,10 @@
 
             if (chartMode === '1h' && h1Data.length > 0) {
                 updateStreamingMinuteSeries(h1Labels, h1Data, 60, currentPrice);
-                renderActiveChart(chartViewport.pinnedToLatest);
+                if (tickCount % 4 === 0) renderActiveChart(chartViewport.pinnedToLatest);
             } else if (chartMode === '24h' && h3Data.length > 0) {
                 updateStreamingMinuteSeries(h3Labels, h3Data, 1440, currentPrice);
-                renderActiveChart(chartViewport.pinnedToLatest);
+                if (tickCount % 4 === 0) renderActiveChart(chartViewport.pinnedToLatest);
             } else if ((chartMode === '7d' || chartMode === '1w') && w1Data.length > 0) {
                 w1Data[w1Data.length - 1] = currentPrice;
                 renderActiveChart(chartViewport.pinnedToLatest);
@@ -2553,21 +2559,16 @@
 
             const freshCount = BASKET_FACTORS.filter(f => f.lastUpdated > 0 && (Date.now() - f.lastUpdated) <= factorFreshnessLimit(f)).length;
             const liveCount = BASKET_FACTORS.filter(f => f.live).length;
-            const allLiveSources = BASKET_FACTORS.every(f => f.source.startsWith('LIVE '));
 
             if (apiDot && apiText) {
                 if (freshCount === BASKET_FACTORS.length) {
                     const wasDisconnected = !allFeedsConnected;
                     allFeedsConnected = true;
                     apiFailedOnce = false;
-                    if (liveCount === BASKET_FACTORS.length && allLiveSources) {
+                    if (liveCount > 0) {
                         apiDot.className = 'w-2 h-2 rounded-full bg-bbg-green';
                         apiText.textContent = 'PRICES: LIVE';
                         apiText.className = 'text-bbg-green font-semibold tracking-wide';
-                    } else if (liveCount > 0) {
-                        apiDot.className = 'w-2 h-2 rounded-full bg-bbg-amber';
-                        apiText.textContent = 'PRICES: MIXED';
-                        apiText.className = 'text-bbg-amber font-semibold tracking-wide';
                     } else {
                         apiDot.className = 'w-2 h-2 rounded-full bg-bbg-amber';
                         apiText.textContent = 'PRICES: OFFLINE';
@@ -2589,7 +2590,7 @@
                     apiText.className = 'text-bbg-amber font-semibold tracking-wide';
                 }
                 const badge = document.getElementById('spotStatusBadge');
-                if (badge) badge.textContent = freshCount === BASKET_FACTORS.length && liveCount === BASKET_FACTORS.length && allLiveSources ? 'LIVE' : (liveCount ? (freshCount === BASKET_FACTORS.length ? 'MIXED' : 'STALE') : 'OFFLINE');
+                if (badge) badge.textContent = freshCount === BASKET_FACTORS.length && liveCount > 0 ? 'LIVE' : (liveCount ? 'STALE' : 'OFFLINE');
             }
         }
 
