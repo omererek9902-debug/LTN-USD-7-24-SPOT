@@ -155,6 +155,7 @@
         .data-info summary, .settings-compact summary { cursor: pointer; color: #aab3bf; width: max-content; }
         .data-info p { max-width: 78ch; line-height: 1.6; margin: 6px 0; }
         .data-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+        .mobile-range-label { display: none; }
         .settings-compact { position: relative; }
         .settings-compact[open] { width: 100%; }
         .settings-content { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
@@ -250,9 +251,11 @@
             .chart-heading { flex-wrap: wrap; width: 100%; }
             .chart-heading > span { flex-basis: 100%; }
             html, body { font-size: 14px; }
+            header [class*="text-[11px]"] { font-size: 13px !important; }
+            header [class*="text-[10px]"] { font-size: 12px !important; }
             .bbg-btn { min-height: 44px; min-width: 44px; font-size: 13px !important; }
             .terminal-card-header { padding: 10px 12px; }
-            .terminal-card [class*="text-[9px]"], .terminal-card [class*="text-[10px]"] { font-size: 12px !important; }
+            .terminal-card [class*="text-[9px]"], .terminal-card [class*="text-[10px]"] { font-size: 13px !important; }
             .terminal-card [class*="text-[11px]"] { font-size: 13px !important; }
             #spotPrice { font-size: 30px; line-height: 1.15; }
             .chart-heading { gap: 8px; }
@@ -270,9 +273,10 @@
             .chart-nav-label { grid-column: 1 / -1; grid-row: 1; min-width: 0; white-space: normal; line-height: 1.4; font-size: 12px; }
             .chart-nav input[type="range"] { grid-column: 1 / -1; grid-row: 2; width: 100%; min-width: 0; margin: 9px 0; }
             .chart-nav-controls > button { grid-row: auto; min-width: 0; padding: 8px 3px !important; font-size: 12px !important; }
-            .chart-time-range { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); width: 100%; gap: 7px; }
+            .chart-time-range { display: grid; grid-template-columns: minmax(0,1fr); width: 100%; gap: 7px; }
             .chart-time-range > span:first-child { grid-column: 1 / -1; }
             .chart-time-range > span:nth-of-type(2) { display: none; }
+            .mobile-range-label { display: block; font-size: 12px; color: #aab3bf; }
             .chart-time-range > button { grid-column: 1 / -1; }
             .chart-nav input[type="datetime-local"] { min-width: 0; width: 100%; min-height: 44px; font-size: 16px; }
             .chart-nav .chart-nav-help { display: block; width: 100%; font-size: 12px; line-height: 1.4; }
@@ -422,8 +426,10 @@
                     </div>
                     <div class="chart-time-range" aria-label="Custom chart range">
                         <span class="text-bbg-muted font-semibold">RANGE</span>
+                        <label class="mobile-range-label" for="chartRangeStart">FROM</label>
                         <input id="chartRangeStart" type="datetime-local" aria-label="Custom range start">
                         <span class="text-bbg-muted">TO</span>
+                        <label class="mobile-range-label" for="chartRangeEnd">TO</label>
                         <input id="chartRangeEnd" type="datetime-local" aria-label="Custom range end">
                         <button type="button" class="bbg-btn !py-0.5 !px-2 !text-[10px]" onclick="applyCustomChartRange()">APPLY</button>
                     </div>
@@ -1506,7 +1512,7 @@
             const maxStart = Math.max(0, series.data.length - getViewportSize(series.data.length));
             chartViewport.start = Math.max(0, Math.min(Number(value) || 0, maxStart));
             chartViewport.pinnedToLatest = chartViewport.start >= maxStart;
-            updateQuickRangeButtons(null);
+            updateQuickRangeButtons(chartDetailMode === '3h' ? '3h' : null);
             if (chartMode === 'archive' && chartDetailMode === '3h') renderActiveChart(false);
             else { updateChartNavigation(); fxChart.update('none'); updateChartPeriodChange(); }
         }
@@ -1852,6 +1858,7 @@
             const rangeEl = document.getElementById('chartRangeStats');
             if (!el) return;
             const active = getActiveChartSeries();
+            const periodLabel = chartDetailMode && CHART_PRESETS[chartDetailMode] ? chartDetailMode.toUpperCase() : active.label;
             const startIndex = Math.max(0, Number(chartViewport.start) || 0);
             const endIndex = Math.min(active.data.length, startIndex + (chartViewport.size || active.data.length));
             const series = active.data.slice(startIndex, endIndex);
@@ -1865,13 +1872,13 @@
             const diff = end - start;
             const pct = start > 0 ? (diff / start) * 100 : 0;
             const sign = diff >= 0 ? '+' : '';
-            el.textContent = `${active.label}: ${sign}${diff.toFixed(4)} (${sign}${pct.toFixed(2)}%)`;
+            el.textContent = `${periodLabel}: ${sign}${diff.toFixed(4)} (${sign}${pct.toFixed(2)}%)`;
             el.className = `font-bold ${diff >= 0 ? 'text-bbg-green' : 'text-bbg-red'}`;
 
             if (rangeEl) {
                 let low = Infinity, high = -Infinity;
                 for (const value of series) { if (value < low) low = value; if (value > high) high = value; }
-                rangeEl.innerHTML = `${active.label} L: <span class="text-bbg-red font-bold">$${low.toFixed(4)}</span> | ${active.label} H: <span class="text-bbg-green font-bold">$${high.toFixed(4)}</span>`;
+                rangeEl.innerHTML = `${periodLabel} L: <span class="text-bbg-red font-bold">$${low.toFixed(4)}</span> | ${periodLabel} H: <span class="text-bbg-green font-bold">$${high.toFixed(4)}</span>`;
             }
         }
 
