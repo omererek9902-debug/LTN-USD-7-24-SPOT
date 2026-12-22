@@ -249,21 +249,39 @@
             main, .terminal-card, .chart-heading, .chart-nav { min-width: 0; }
             .chart-heading { flex-wrap: wrap; width: 100%; }
             .chart-heading > span { flex-basis: 100%; }
-            .bbg-btn { min-height: 40px; }
+            html, body { font-size: 14px; }
+            .bbg-btn { min-height: 44px; min-width: 44px; font-size: 13px !important; }
+            .terminal-card-header { padding: 10px 12px; }
+            .terminal-card [class*="text-[9px]"], .terminal-card [class*="text-[10px]"] { font-size: 12px !important; }
+            .terminal-card [class*="text-[11px]"] { font-size: 13px !important; }
+            #spotPrice { font-size: 30px; line-height: 1.15; }
+            .chart-heading { gap: 8px; }
+            .chart-heading > [aria-label="Chart period"] { display: grid; grid-template-columns: 1fr 1fr minmax(120px, 2fr); gap: 5px; width: 100%; }
+            .chart-heading > [aria-label="Chart period"] .chart-select { width: 100%; min-width: 0; min-height: 44px; font-size: 16px; }
+            .chart-heading > div:last-child { display: flex; width: 100%; gap: 5px; }
+            .chart-heading > div:last-child button { flex: 1 1 50%; }
+            .data-info { font-size: 12px; padding: 9px 12px; }
+            .data-info summary, .settings-compact summary { min-height: 32px; display: flex; align-items: center; }
             .chart-presets { gap: 5px; }
             .chart-presets .bbg-btn { flex: 1 0 auto; min-width: 44px; font-size: 10px; }
             .chart-stage { height: clamp(360px, 56dvh, 520px); min-height: 360px; padding: 4px 2px; }
             .chart-nav { gap: 8px; }
-            .chart-nav-controls { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: 5px; min-width: 0; width: 100%; }
-            .chart-nav-label { grid-column: 1 / -1; grid-row: 1; min-width: 0; white-space: normal; line-height: 1.4; }
+            .chart-nav-controls { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 7px; min-width: 0; width: 100%; }
+            .chart-nav-label { grid-column: 1 / -1; grid-row: 1; min-width: 0; white-space: normal; line-height: 1.4; font-size: 12px; }
             .chart-nav input[type="range"] { grid-column: 1 / -1; grid-row: 2; width: 100%; min-width: 0; margin: 9px 0; }
-            .chart-nav-controls > button { grid-row: 3; padding-left: 2px !important; padding-right: 2px !important; font-size: 9px !important; }
-            .chart-time-range { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; width: 100%; gap: 5px; }
+            .chart-nav-controls > button { grid-row: auto; min-width: 0; padding: 8px 3px !important; font-size: 12px !important; }
+            .chart-time-range { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); width: 100%; gap: 7px; }
             .chart-time-range > span:first-child { grid-column: 1 / -1; }
             .chart-time-range > span:nth-of-type(2) { display: none; }
-            .chart-nav input[type="datetime-local"] { min-width: 0; width: 100%; min-height: 40px; font-size: 16px; }
-            .chart-nav .chart-nav-help { display: block; width: 100%; }
+            .chart-time-range > button { grid-column: 1 / -1; }
+            .chart-nav input[type="datetime-local"] { min-width: 0; width: 100%; min-height: 44px; font-size: 16px; }
+            .chart-nav .chart-nav-help { display: block; width: 100%; font-size: 12px; line-height: 1.4; }
             #basketPanel .overflow-x-auto { -webkit-overflow-scrolling: touch; }
+            #basketPanel table { font-size: 13px; }
+            #basketPanel th, #basketPanel td { padding-top: 9px; padding-bottom: 9px; }
+            #obAsks, #obBids { font-size: 13px; line-height: 1.8; }
+            .news-row { font-size: 14px; line-height: 1.5; padding: 12px; }
+            .news-tag, .news-time { font-size: 12px; }
             #newsModal > div { max-height: 90dvh; overflow-y: auto; }
         }
     </style>
@@ -377,7 +395,7 @@
 
                 <details class="data-info">
                     <summary>Chart data &amp; archive</summary>
-                    <p>Earlier history includes simulated and estimated values. Recorded Worker observations are used where available; gaps without data remain visible. Chart times use your local time. The basket is calculated from the latest available component prices; some markets and exchange rates may be delayed. Order-book depth is simulated.</p>
+                    <p>Earlier history includes simulated and estimated values. Recorded Worker observations are used where available; gaps without data remain visible. The 3-hour view may show interpolated points between nearby recorded values. Chart times use your local time. The basket is calculated from the latest available component prices; some markets and exchange rates may be delayed. Order-book depth is simulated.</p>
                     <div class="data-tools">
                         <button type="button" class="bbg-btn" onclick="document.getElementById('historyImport').click()">IMPORT HISTORY</button>
                         <input id="historyImport" type="file" accept=".json,.csv,application/json,text/csv" hidden onchange="importHistoryFile(this)">
@@ -842,6 +860,8 @@
         const archiveBreaks = [];
         const archiveWallTimes = [];
         const archiveAdjustments = [];
+        let chartDetailMode = null;
+        let chartRenderedSeries = null;
 
         // The chart retains the complete selected period and only changes the visible category range.
         // This makes long periods responsive and gives the user deterministic time scrolling.
@@ -1100,6 +1120,34 @@
             }
         }
 
+        function buildDetailedChartSeries(series, start, size, sources, breaks) {
+            const out = { labels: [], data: [], times: [], sources: [], breaks: [] };
+            const first = Math.max(0, start), last = Math.min(series.data.length, first + size);
+            const append = (time, value, source, isBreak, label) => {
+                out.times.push(time); out.data.push(value); out.sources.push(source);
+                out.breaks.push(Boolean(isBreak)); out.labels.push(label || formatChartTime(time, true));
+            };
+            for (let i = first; i < last; i++) {
+                let isBreak = i > first && Boolean(breaks[i]);
+                if (i > first) {
+                    const dt = series.times[i] - series.times[i - 1];
+                    const bothRecorded = sources[i] === 'worker' && sources[i - 1] === 'worker';
+                    if (bothRecorded && dt > 6 * 60000) isBreak = true;
+                    if (!isBreak && bothRecorded && dt > 120000 && dt <= 6 * 60000) {
+                        const steps = Math.ceil(dt / 120000);
+                        for (let j = 1; j < steps; j++) {
+                            const fraction = j / steps;
+                            append(series.times[i - 1] + dt * fraction,
+                                series.data[i - 1] + (series.data[i] - series.data[i - 1]) * fraction,
+                                'interpolated', false);
+                        }
+                    }
+                }
+                append(series.times[i], series.data[i], sources[i], isBreak, series.labels[i]);
+            }
+            return out;
+        }
+
         function getActiveChartSeries() {
             if (chartMode === 'archive') return { labels: archiveLabels, data: archiveData, times: archiveTimes, label: 'HISTORY' };
             if (chartMode === '1h') return { labels: h1Labels, data: h1Data, label: '1H' };
@@ -1135,7 +1183,8 @@
             afterDatasetsDraw(chart) {
                 if (chartStyle !== 'candles') return;
                 const meta = chart.getDatasetMeta(0);
-                const data = getActiveChartSeries().data;
+                const view = chartRenderedSeries || getActiveChartSeries();
+                const data = view.data;
                 if (!meta || !meta.data || !data.length) return;
                 const candles = buildCandlesFromSeries(data, data[0]);
                 const { ctx, scales: { y } } = chart;
@@ -1145,6 +1194,7 @@
                     const pt = meta.data[i];
                     const c = candles[i];
                     if (!pt || !c) continue;
+                    if (view.breaks?.[i]) { c.o = c.c; c.h = c.c; c.l = c.c; }
                     const x = pt.x;
                     const leftGap = i > 0 ? Math.abs(x - meta.data[i - 1].x) : Infinity;
                     const rightGap = i + 1 < meta.data.length ? Math.abs(meta.data[i + 1].x - x) : Infinity;
@@ -1214,8 +1264,8 @@
                         cubicInterpolationMode: 'monotone',
                         spanGaps: true,
                         segment: {
-                            borderColor: segment => chartMode === 'archive' && archiveBreaks[segment.p1DataIndex] ? 'transparent' : undefined,
-                            borderDash: segment => chartMode === 'archive' && [archiveSources[segment.p0DataIndex], archiveSources[segment.p1DataIndex]].some(source => source === 'simulated' || source === 'simulated-hourly' || source === 'simulated-rally' || source === 'simulated-transition' || source === 'reconstructed-site') ? [4, 3] : undefined
+                            borderColor: segment => chartMode === 'archive' && chartRenderedSeries?.breaks?.[segment.p1DataIndex] ? 'transparent' : undefined,
+                            borderDash: segment => chartMode === 'archive' && [chartRenderedSeries?.sources?.[segment.p0DataIndex], chartRenderedSeries?.sources?.[segment.p1DataIndex]].some(source => source === 'simulated' || source === 'simulated-hourly' || source === 'simulated-rally' || source === 'simulated-transition' || source === 'reconstructed-site') ? [4, 3] : undefined
                         },
                         pointRadius: 0,
                         pointHoverRadius: 4
@@ -1251,11 +1301,12 @@
                         callbacks: {
                             title: items => {
                                 if (!items.length) return '';
-                                const series = getActiveChartSeries();
-                                return series.labels[items[0].dataIndex] || '';
+                                const series = chartRenderedSeries || getActiveChartSeries();
+                                const label = series.labels[items[0].dataIndex] || '';
+                                return chartHasShortTimeWindow() ? label.slice(-5) : label;
                             },
                             label: item => {
-                                const value = getActiveChartSeries().data[item.dataIndex];
+                                const value = (chartRenderedSeries || getActiveChartSeries()).data[item.dataIndex];
                                 return `LTN / USD: ${Number(value).toFixed(4)}`;
                             }
                         }
@@ -1270,12 +1321,12 @@
                                 const compact = window.innerWidth <= 640;
                                 if (chartMode !== 'archive') {
                                     const label = this.getLabelForValue(value);
-                                    return compact && typeof label === 'string' ? label.slice(-5) : label;
+                                    return (compact || chartHasShortTimeWindow()) && typeof label === 'string' ? label.slice(-5) : label;
                                 }
                                 const d = new Date(Number(value));
                                 if (!Number.isFinite(d.getTime())) return '';
                                 const span = this.max - this.min;
-                                if (compact && span <= 2 * 86400000) return d.toLocaleTimeString('en-GB', {hour:'2-digit', minute:'2-digit'});
+                                if (span <= 12 * 3600000 || (compact && span <= 2 * 86400000)) return d.toLocaleTimeString('en-GB', {hour:'2-digit', minute:'2-digit'});
                                 return span <= 2 * 86400000
                                     ? d.toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
                                     : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: span > 300 * 86400000 ? '2-digit' : undefined });
@@ -1369,9 +1420,26 @@
             if (picker) picker.value = activeKey && activeKey !== '24h' && activeKey !== '7d' ? activeKey : '';
         }
 
+        function chartHasShortTimeWindow() {
+            const series = getActiveChartSeries();
+            const first = chartViewport.start;
+            const last = Math.min(series.data.length - 1, first + getViewportSize(series.data.length) - 1);
+            const a = series.times ? series.times[first] : getChartTimestamp(series.labels[first]);
+            const b = series.times ? series.times[last] : getChartTimestamp(series.labels[last]);
+            return Number.isFinite(a) && Number.isFinite(b) && b >= a && b - a <= 12 * 3600000;
+        }
+
+        function formatChartWindow(first, last, shortWindow) {
+            if (!first || !last) return `${first || '--'} — ${last || '--'}`;
+            return shortWindow ? `${first.slice(-5)} — ${last.slice(-5)}` : `${first} — ${last}`;
+        }
+
         function updateChartNavigation() {
             const series = getActiveChartSeries();
-            fxChart.options.scales.x.ticks.maxTicksLimit = window.innerWidth <= 640 ? 4 : 8;
+            const compact = window.innerWidth <= 640;
+            fxChart.options.scales.x.ticks.maxTicksLimit = compact ? 3 : 8;
+            fxChart.options.scales.x.ticks.font.size = compact ? 12 : 10;
+            fxChart.options.scales.y.ticks.font.size = compact ? 12 : 10;
             const length = series.data.length;
             const size = getViewportSize(length);
             const maxStart = Math.max(0, length - size);
@@ -1406,7 +1474,7 @@
                 else {
                     const first = series.labels[chartViewport.start] || '--';
                     const last = series.labels[Math.min(length - 1, chartViewport.start + size - 1)] || '--';
-                    label.textContent = `${first} — ${last}`;
+                    label.textContent = formatChartWindow(first, last, chartHasShortTimeWindow());
                 }
             }
             syncChartTimeControls(series);
@@ -1415,16 +1483,20 @@
         function renderActiveChart(followLatest = false) {
             const series = getActiveChartSeries();
             if (followLatest) chartViewport.pinnedToLatest = true;
-            fxChart.data.labels = series.labels;
+            updateChartNavigation();
+            const view = chartMode === 'archive' && chartDetailMode === '3h'
+                ? buildDetailedChartSeries(series, chartViewport.start, getViewportSize(series.data.length), archiveSources, archiveBreaks)
+                : { ...series, sources: chartMode === 'archive' ? archiveSources : [], breaks: chartMode === 'archive' ? archiveBreaks : [] };
+            chartRenderedSeries = view;
+            fxChart.data.labels = view.labels;
             if (chartMode === 'archive') {
                 // Preserve real time intervals: one day occupies 96 times the width of 15 minutes.
-                fxChart.data.datasets[0].data = series.data.map((value, i) => ({ x: series.times[i], y: value }));
-                fxChart.data.datasets[1].data = series.data.map((_, i) => ({ x: series.times[i], y: series.data[0] || BASE_PRICE }));
+                fxChart.data.datasets[0].data = view.data.map((value, i) => ({ x: view.times[i], y: value }));
+                fxChart.data.datasets[1].data = view.data.map((_, i) => ({ x: view.times[i], y: series.data[0] || BASE_PRICE }));
             } else {
-                fxChart.data.datasets[0].data = series.data;
-                fxChart.data.datasets[1].data = Array(series.data.length).fill(series.data[0] || BASE_PRICE);
+                fxChart.data.datasets[0].data = view.data;
+                fxChart.data.datasets[1].data = Array(view.data.length).fill(view.data[0] || BASE_PRICE);
             }
-            updateChartNavigation();
             fxChart.update('none');
             updateChartPeriodChange();
         }
@@ -1435,9 +1507,8 @@
             chartViewport.start = Math.max(0, Math.min(Number(value) || 0, maxStart));
             chartViewport.pinnedToLatest = chartViewport.start >= maxStart;
             updateQuickRangeButtons(null);
-            updateChartNavigation();
-            fxChart.update('none');
-            updateChartPeriodChange();
+            if (chartMode === 'archive' && chartDetailMode === '3h') renderActiveChart(false);
+            else { updateChartNavigation(); fxChart.update('none'); updateChartPeriodChange(); }
         }
 
         function resetChartViewport() {
@@ -1504,13 +1575,14 @@
             renderActiveChart(false);
             updateQuickRangeButtons(key);
             const incomplete = Number.isFinite(preset.ms) && timestamps[last] - timestamps[0] < preset.ms * 0.95;
-            setChartNavStatus(`${preset.label}${incomplete ? ' · PARTIAL HISTORY' : ''} · ${series.labels[first]} — ${series.labels[last]}`);
+            setChartNavStatus(`${preset.label}${incomplete ? ' · PARTIAL HISTORY' : ''} · ${formatChartWindow(series.labels[first], series.labels[last], chartHasShortTimeWindow())}`);
             return true;
         }
 
         async function selectQuickRange(key) {
             const preset = CHART_PRESETS[key];
             if (!preset) return;
+            chartDetailMode = key;
             if (preset.mode === 'archive') {
                 try { await refreshArchiveChart(); } catch (e) { archiveStatus(`UNAVAILABLE — ${e.message}`); }
             }
@@ -1531,6 +1603,7 @@
                 setChartNavStatus('Choose an end time later than the start time.', true);
                 return;
             }
+            chartDetailMode = null;
             try { await refreshArchiveChart(); }
             catch (_) { setChartNavStatus('Historical data is temporarily unavailable.', true); return; }
             if (chartMode !== 'archive') await switchChartMode('archive');
