@@ -252,7 +252,7 @@
             .bbg-btn { min-height: 40px; }
             .chart-presets { gap: 5px; }
             .chart-presets .bbg-btn { flex: 1 0 auto; min-width: 44px; font-size: 10px; }
-            .chart-stage { height: min(340px, 48vh); min-height: 240px; }
+            .chart-stage { height: clamp(360px, 56dvh, 520px); min-height: 360px; padding: 4px 2px; }
             .chart-nav { gap: 8px; }
             .chart-nav-controls { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: 5px; min-width: 0; width: 100%; }
             .chart-nav-label { grid-column: 1 / -1; grid-row: 1; min-width: 0; white-space: normal; line-height: 1.4; }
@@ -312,7 +312,7 @@
                 <div>
                     <div class="text-[10px] text-bbg-muted uppercase tracking-wider flex items-center gap-1.5 mb-0.5">
                         <span>LTN / USD SPOT</span>
-                        <span class="bg-bbg-amber/15 text-bbg-amber border border-bbg-amber/30 px-1.5 py-[1px] rounded text-[9px] font-bold">INDICATIVE</span>
+                        <span id="spotStatusBadge" class="bg-bbg-amber/15 text-bbg-amber border border-bbg-amber/30 px-1.5 py-[1px] rounded text-[9px] font-bold">CONNECTING</span>
                     </div>
                     <div class="flex items-baseline gap-2">
                         <span id="spotPrice" class="text-2xl sm:text-3xl font-bold text-bbg-amber tracking-tight px-1.5 -ml-1.5 flash-down">2.9109</span>
@@ -326,11 +326,11 @@
             </div>
 
             <div class="flex flex-col">
-                <span class="text-[10px] text-bbg-muted uppercase tracking-wide">Indicative Bid</span>
+                <span class="text-[10px] text-bbg-muted uppercase tracking-wide">Est. Bid</span>
                 <span id="kpiBid" class="text-sm font-bold text-bbg-green">2.9108</span>
             </div>
             <div class="flex flex-col">
-                <span class="text-[10px] text-bbg-muted uppercase tracking-wide">Indicative Ask</span>
+                <span class="text-[10px] text-bbg-muted uppercase tracking-wide">Est. Ask</span>
                 <span id="kpiAsk" class="text-sm font-bold text-bbg-red">2.9110</span>
             </div>
             <div class="flex flex-col">
@@ -377,7 +377,7 @@
 
                 <details class="data-info">
                     <summary>Chart data &amp; archive</summary>
-                    <p>Earlier history includes simulated and estimated values. Recorded Worker observations are used where available; gaps without data remain visible. Chart times use your local time. The basket quote and order-book depth are indicative; intermediate price ticks are simulated.</p>
+                    <p>Earlier history includes simulated and estimated values. Recorded Worker observations are used where available; gaps without data remain visible. Chart times use your local time. The basket is calculated from the latest available component prices; some markets and exchange rates may be delayed. Order-book depth is simulated.</p>
                     <div class="data-tools">
                         <button type="button" class="bbg-btn" onclick="document.getElementById('historyImport').click()">IMPORT HISTORY</button>
                         <input id="historyImport" type="file" accept=".json,.csv,application/json,text/csv" hidden onchange="importHistoryFile(this)">
@@ -428,7 +428,7 @@
             <!-- LEVEL 2 ORDER BOOK / DOM -->
             <div id="orderBookPanel" class="lg:col-span-4 terminal-card flex flex-col">
                 <div class="terminal-card-header px-3 py-2 flex items-center justify-between">
-                    <span class="text-bbg-amber font-bold text-[11px] uppercase tracking-wide">OMON — Indicative Order Book</span>
+                    <span class="text-bbg-amber font-bold text-[11px] uppercase tracking-wide">OMON — Estimated Order Book</span>
                     <span class="text-[10px] text-bbg-cyan bg-bbg-cyan/10 border border-bbg-cyan/25 px-1.5 py-0.5 rounded font-semibold">SIZE: $M</span>
                 </div>
                 <div class="grid grid-cols-3 text-[10px] text-bbg-muted uppercase px-3 py-1.5 border-b border-bbg-border/60 bg-[#070a0f]">
@@ -568,7 +568,7 @@
                             <th class="px-3 py-2 font-medium">Name</th>
                             <th class="px-3 py-2 font-medium text-right">Units</th>
                             <th class="px-3 py-2 font-medium text-right">Weight (%)</th>
-                            <th class="px-3 py-2 font-medium text-right">Indicative Price</th>
+                            <th class="px-3 py-2 font-medium text-right">Price</th>
                             <th class="px-3 py-2 font-medium text-right">USD Value</th>
                             <th class="px-3 py-2 font-medium text-right">Source</th>
                         </tr>
@@ -1241,11 +1241,17 @@
                     x: {
                         ticks: {
                             color: '#7a828e', font: { family: 'Roboto Mono', size: 10 }, maxTicksLimit: 8,
+                            minRotation: 0, maxRotation: 0, autoSkip: true, autoSkipPadding: 12,
                             callback(value) {
-                                if (chartMode !== 'archive') return this.getLabelForValue(value);
+                                const compact = window.innerWidth <= 640;
+                                if (chartMode !== 'archive') {
+                                    const label = this.getLabelForValue(value);
+                                    return compact && typeof label === 'string' ? label.slice(-5) : label;
+                                }
                                 const d = new Date(Number(value));
                                 if (!Number.isFinite(d.getTime())) return '';
                                 const span = this.max - this.min;
+                                if (compact && span <= 2 * 86400000) return d.toLocaleTimeString('en-GB', {hour:'2-digit', minute:'2-digit'});
                                 return span <= 2 * 86400000
                                     ? d.toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
                                     : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: span > 300 * 86400000 ? '2-digit' : undefined });
@@ -1341,6 +1347,7 @@
 
         function updateChartNavigation() {
             const series = getActiveChartSeries();
+            fxChart.options.scales.x.ticks.maxTicksLimit = window.innerWidth <= 640 ? 4 : 8;
             const length = series.data.length;
             const size = getViewportSize(length);
             const maxStart = Math.max(0, length - size);
@@ -1784,20 +1791,6 @@
 
         function stepTick() {
             if (!isPlaying) return;
-            for (const f of BASKET_FACTORS) {
-                f.prevPrice = f.price;
-                const anchor = f.liveAnchor || f.price;
-                const pullToAnchor = (anchor - f.price) * 0.03;
-                const stepDir = Math.random() < 0.52 ? 1 : -1;
-                const microMagnitude = (Math.random() * 0.00028 + 0.00006) * (Math.abs(f.beta) || 0.5);
-                let next = f.price * (1 + stepDir * microMagnitude) + pullToAnchor;
-                const minAllowed = anchor * 0.996;
-                const maxAllowed = anchor * 1.004;
-                if (next < minAllowed) next = minAllowed;
-                if (next > maxAllowed) next = maxAllowed;
-                f.price = next;
-            }
-
             const prevPrice = currentPrice;
             currentPrice = computeTotalNav();
             tickCount++;
@@ -2432,7 +2425,6 @@
                 if (f.lastUpdated === 0 || (fallbackNow - f.lastUpdated) > FEED_TTL_MS) {
                     if (typeof f.liveAnchor !== 'number') f.liveAnchor = f.price;
                     if (f.source !== 'BACKUP') f.source = f.live ? 'CACHE' : 'SIM';
-                    if (f.live) f.lastUpdated = fallbackNow;
                 }
             }
 
@@ -2446,15 +2438,16 @@
 
             const freshCount = BASKET_FACTORS.filter(f => f.lastUpdated > 0 && (Date.now() - f.lastUpdated) <= FEED_TTL_MS).length;
             const liveCount = BASKET_FACTORS.filter(f => f.live).length;
+            const allLiveSources = BASKET_FACTORS.every(f => f.source.startsWith('LIVE '));
 
             if (apiDot && apiText) {
                 if (freshCount === BASKET_FACTORS.length) {
                     const wasDisconnected = !allFeedsConnected;
                     allFeedsConnected = true;
                     apiFailedOnce = false;
-                    if (liveCount === BASKET_FACTORS.length) {
+                    if (liveCount === BASKET_FACTORS.length && allLiveSources) {
                         apiDot.className = 'w-2 h-2 rounded-full bg-bbg-green';
-                        apiText.textContent = 'PRICES: INDICATIVE';
+                        apiText.textContent = 'PRICES: LIVE';
                         apiText.className = 'text-bbg-green font-semibold tracking-wide';
                     } else if (liveCount > 0) {
                         apiDot.className = 'w-2 h-2 rounded-full bg-bbg-amber';
@@ -2480,6 +2473,8 @@
                     apiText.textContent = 'PRICES: STALE';
                     apiText.className = 'text-bbg-amber font-semibold tracking-wide';
                 }
+                const badge = document.getElementById('spotStatusBadge');
+                if (badge) badge.textContent = freshCount === BASKET_FACTORS.length && liveCount === BASKET_FACTORS.length && allLiveSources ? 'LIVE' : (liveCount ? 'DELAYED' : 'SIMULATED');
             }
         }
 
