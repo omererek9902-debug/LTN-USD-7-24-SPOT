@@ -778,6 +778,12 @@
         let currentPrice = BASE_PRICE;
         let sessionHigh = BASE_PRICE;
         let sessionLow = BASE_PRICE;
+        let displayDrift = 0;
+
+        function nextDisplayDrift(previous, randomValue) {
+            const step = (randomValue - 0.5) * 0.00006;
+            return Math.max(-0.0003, Math.min(0.0003, previous * 0.96 + step));
+        }
 
         // ============================================================
         // 2. REAL-TIME SYSTEM CLOCK
@@ -1173,9 +1179,27 @@
         chartGradient.addColorStop(0, 'rgba(255, 153, 0, 0.28)');
         chartGradient.addColorStop(1, 'rgba(255, 153, 0, 0.0)');
 
+        const liveMarkerPlugin = {
+            id: 'liveMarker',
+            afterDatasetsDraw(chart) {
+                if (chartMode !== 'archive' || !chartViewport.pinnedToLatest || !archiveTimes.length) return;
+                const i = archiveTimes.length - 1;
+                if (Date.now() - archiveTimes[i] > 15 * 60000) return;
+                const x = chart.scales.x.getPixelForValue(archiveTimes[i]);
+                const y = chart.scales.y.getPixelForValue(archiveData[i] * (1 + displayDrift));
+                const area = chart.chartArea;
+                if (x < area.left || x > area.right || y < area.top || y > area.bottom) return;
+                const context = chart.ctx;
+                context.save();
+                context.beginPath(); context.rect(area.left, area.top, area.width, area.height); context.clip();
+                context.beginPath(); context.arc(x, y, 3, 0, Math.PI * 2);
+                context.fillStyle = '#ffb000'; context.fill(); context.restore();
+            }
+        };
+
         const fxChart = new Chart(ctx, {
             type: 'line',
-            plugins: [candlestickPlugin],
+            plugins: [candlestickPlugin, liveMarkerPlugin],
             data: {
                 labels: liveLabels,
                 datasets: [
@@ -1792,6 +1816,7 @@
         function stepTick() {
             if (!isPlaying) return;
             const prevPrice = currentPrice;
+            displayDrift = nextDisplayDrift(displayDrift, Math.random());
             currentPrice = computeTotalNav();
             tickCount++;
             if (currentPrice > sessionHigh) sessionHigh = currentPrice;
@@ -1839,6 +1864,8 @@
             } else if ((chartMode === '7d' || chartMode === '1w') && w1Data.length > 0) {
                 w1Data[w1Data.length - 1] = currentPrice;
                 renderActiveChart(chartViewport.pinnedToLatest);
+            } else if (chartMode === 'archive' && chartViewport.pinnedToLatest && tickCount % 4 === 0) {
+                fxChart.draw();
             }
 
             renderOrderBook(currentPrice);
