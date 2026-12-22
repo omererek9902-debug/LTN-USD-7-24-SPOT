@@ -800,6 +800,7 @@
 
         let BASE_PRICE = computeTotalNav();
         let currentPrice = BASE_PRICE;
+        let displayedPrice = BASE_PRICE;
         let sessionHigh = BASE_PRICE;
         let sessionLow = BASE_PRICE;
         let displayDrift = 0;
@@ -1139,12 +1140,17 @@
                     const dt = series.times[i] - series.times[i - 1];
                     const bothRecorded = sources[i] === 'worker' && sources[i - 1] === 'worker';
                     if (bothRecorded && dt > 6 * 60000) isBreak = true;
-                    if (!isBreak && bothRecorded && dt > 120000 && dt <= 6 * 60000) {
-                        const steps = Math.ceil(dt / 120000);
+                    if (!isBreak && bothRecorded && dt > 60000 && dt <= 6 * 60000) {
+                        const steps = Math.ceil(dt / 60000);
+                        const left = series.data[i - 1], right = series.data[i];
+                        const amplitude = Math.min((left + right) * 0.5 * 0.00015,
+                            Math.max((left + right) * 0.5 * 0.000045, Math.abs(right - left) * 0.08));
                         for (let j = 1; j < steps; j++) {
                             const fraction = j / steps;
+                            const phase = (series.times[i - 1] / 60000 % 997) * 0.7 + j * 2.3;
+                            const variation = amplitude * Math.sin(phase) * Math.sin(Math.PI * fraction);
                             append(series.times[i - 1] + dt * fraction,
-                                series.data[i - 1] + (series.data[i] - series.data[i - 1]) * fraction,
+                                left + (right - left) * fraction + variation,
                                 'interpolated', false);
                         }
                     }
@@ -1736,12 +1742,12 @@
         // ============================================================
         // 5. BASKET TABLE & TRUE NAV RENDERER
         // ============================================================
-        function renderBasketTable(totalNav) {
+        function renderBasketTable(totalNav, displayNav = totalNav) {
             const tbody = document.getElementById('basketTableBody');
             if (!tbody) return;
 
             const safeNav = totalNav > 0 ? totalNav : 1;
-            const diffPct = BASE_PRICE > 0 ? ((totalNav - BASE_PRICE) / BASE_PRICE) * 100 : 0;
+            const diffPct = BASE_PRICE > 0 ? ((displayNav - BASE_PRICE) / BASE_PRICE) * 100 : 0;
 
             const fxLabel = document.getElementById('fxRatesLabel');
             if (fxLabel) fxLabel.textContent = `FX: EUR/USD ${FX_RATES.EURUSD.toFixed(4)} | USD/CHF ${FX_RATES.USDCHF.toFixed(4)}`;
@@ -1752,7 +1758,7 @@
             const netEl = document.getElementById('basketNetReturn');
             if (netEl) {
                 const sign = diffPct >= 0 ? '+' : '';
-                netEl.textContent = `TOTAL NAV: $${totalNav.toFixed(4)} (${sign}${diffPct.toFixed(3)}%)`;
+                netEl.textContent = `TOTAL NAV: $${displayNav.toFixed(4)} (${sign}${diffPct.toFixed(3)}%)`;
                 netEl.className = `font-bold ${diffPct >= 0 ? 'text-bbg-green' : 'text-bbg-red'}`;
             }
 
@@ -1895,29 +1901,30 @@
 
         function stepTick() {
             if (!isPlaying) return;
-            const prevPrice = currentPrice;
+            const prevPrice = displayedPrice;
             displayDrift = nextDisplayDrift(displayDrift, Math.random());
             currentPrice = computeTotalNav();
+            displayedPrice = currentPrice * (1 + displayDrift);
             tickCount++;
-            if (currentPrice > sessionHigh) sessionHigh = currentPrice;
-            if (currentPrice < sessionLow) sessionLow = currentPrice;
+            if (displayedPrice > sessionHigh) sessionHigh = displayedPrice;
+            if (displayedPrice < sessionLow) sessionLow = displayedPrice;
 
             const spotEl = document.getElementById('spotPrice');
             const arrowEl = document.getElementById('spotArrow');
             if (spotEl) {
-                spotEl.textContent = currentPrice.toFixed(4);
+                spotEl.textContent = displayedPrice.toFixed(4);
                 spotEl.classList.remove('flash-up', 'flash-down');
                 void spotEl.offsetWidth;
-                if (currentPrice > prevPrice) {
+                if (displayedPrice > prevPrice) {
                     spotEl.classList.add('flash-up');
                     if (arrowEl) { arrowEl.textContent = '▲'; arrowEl.className = 'text-sm font-bold text-bbg-green'; }
-                } else if (currentPrice < prevPrice) {
+                } else if (displayedPrice < prevPrice) {
                     spotEl.classList.add('flash-down');
                     if (arrowEl) { arrowEl.textContent = '▼'; arrowEl.className = 'text-sm font-bold text-bbg-red'; }
                 }
             }
 
-            const chg = currentPrice - BASE_PRICE;
+            const chg = displayedPrice - BASE_PRICE;
             const chgPct = BASE_PRICE > 0 ? (chg / BASE_PRICE) * 100 : 0;
             const sign = chg >= 0 ? '+' : '';
             document.getElementById('changeAbs').textContent = `${sign}${chg.toFixed(4)}`;
@@ -1948,8 +1955,8 @@
                 fxChart.draw();
             }
 
-            renderOrderBook(currentPrice);
-            renderBasketTable(currentPrice);
+            renderOrderBook(displayedPrice);
+            renderBasketTable(currentPrice, displayedPrice);
 
         }
 
@@ -2528,8 +2535,9 @@
             }
 
             const fallbackNow = Date.now();
+            const factorFreshnessLimit = f => f.symbol === 'OERL' ? 4 * 60000 : FEED_TTL_MS;
             for (const f of BASKET_FACTORS) {
-                if (f.lastUpdated === 0 || (fallbackNow - f.lastUpdated) > FEED_TTL_MS) {
+                if (f.lastUpdated === 0 || (fallbackNow - f.lastUpdated) > factorFreshnessLimit(f)) {
                     if (typeof f.liveAnchor !== 'number') f.liveAnchor = f.price;
                     if (f.source !== 'BACKUP') f.source = f.live ? 'CACHE' : 'SIM';
                 }
@@ -2543,7 +2551,7 @@
                 BASE_PRICE = liveNav; currentPrice = liveNav; sessionHigh = liveNav; sessionLow = liveNav;
             }
 
-            const freshCount = BASKET_FACTORS.filter(f => f.lastUpdated > 0 && (Date.now() - f.lastUpdated) <= FEED_TTL_MS).length;
+            const freshCount = BASKET_FACTORS.filter(f => f.lastUpdated > 0 && (Date.now() - f.lastUpdated) <= factorFreshnessLimit(f)).length;
             const liveCount = BASKET_FACTORS.filter(f => f.live).length;
             const allLiveSources = BASKET_FACTORS.every(f => f.source.startsWith('LIVE '));
 
@@ -2558,11 +2566,11 @@
                         apiText.className = 'text-bbg-green font-semibold tracking-wide';
                     } else if (liveCount > 0) {
                         apiDot.className = 'w-2 h-2 rounded-full bg-bbg-amber';
-                        apiText.textContent = 'PRICES: PARTIAL';
+                        apiText.textContent = 'PRICES: MIXED';
                         apiText.className = 'text-bbg-amber font-semibold tracking-wide';
                     } else {
                         apiDot.className = 'w-2 h-2 rounded-full bg-bbg-amber';
-                        apiText.textContent = 'PRICES: SIMULATED';
+                        apiText.textContent = 'PRICES: OFFLINE';
                         apiText.className = 'text-bbg-amber font-semibold tracking-wide';
                     }
                     if (wasDisconnected) {
@@ -2581,7 +2589,7 @@
                     apiText.className = 'text-bbg-amber font-semibold tracking-wide';
                 }
                 const badge = document.getElementById('spotStatusBadge');
-                if (badge) badge.textContent = freshCount === BASKET_FACTORS.length && liveCount === BASKET_FACTORS.length && allLiveSources ? 'LIVE' : (liveCount ? 'DELAYED' : 'SIMULATED');
+                if (badge) badge.textContent = freshCount === BASKET_FACTORS.length && liveCount === BASKET_FACTORS.length && allLiveSources ? 'LIVE' : (liveCount ? (freshCount === BASKET_FACTORS.length ? 'MIXED' : 'STALE') : 'OFFLINE');
             }
         }
 
