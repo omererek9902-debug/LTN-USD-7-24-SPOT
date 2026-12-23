@@ -1030,35 +1030,54 @@
             });
             return archiveDbPromise;
         }
+        // A blocked or unavailable browser database must not prevent the live chart.
+        // The Worker remains the durable source; this map lasts only for this page session.
+        const memoryArchive = new Map();
+        function shouldReplaceArchivePoint(existing, incoming) {
+            const incomingWorker = !incoming.source || incoming.source === 'worker';
+            const existingSimulation = existing && (existing.source === 'simulated' || existing.source === 'simulated-hourly' || existing.source === 'reconstructed-site');
+            const replaceDaily = existing && existing.source === 'simulated' && incoming.source === 'simulated-hourly';
+            const refreshHourly = existing && existing.source === 'simulated-hourly' && incoming.source === 'simulated-hourly' && (existing.v !== incoming.v || existing.wallTime !== incoming.wallTime);
+            return !existing || (incomingWorker && existingSimulation) || replaceDaily || refreshHourly;
+        }
         async function saveArchivePoints(points) {
             const valid = points.filter(p => p && Number.isFinite(p.t) && Number.isFinite(p.v) && p.v > 0);
-            const db = await openHistoryArchive();
-            return new Promise((resolve, reject) => {
-                const tx = db.transaction('snapshots', 'readwrite');
-                const store = tx.objectStore('snapshots');
+            try {
+                const db = await openHistoryArchive();
+                return await new Promise((resolve, reject) => {
+                    const tx = db.transaction('snapshots', 'readwrite');
+                    const store = tx.objectStore('snapshots');
+                    for (const p of valid) {
+                        const request = store.get(p.t);
+                        request.onsuccess = () => { if (shouldReplaceArchivePoint(request.result, p)) store.put(p); };
+                    }
+                    tx.oncomplete = () => resolve(valid.length);
+                    tx.onerror = () => reject(tx.error);
+                    tx.onabort = () => reject(tx.error || new Error('Archive transaction aborted'));
+                });
+            } catch (_) {
                 for (const p of valid) {
-                    const request = store.get(p.t);
-                    request.onsuccess = () => {
-                        const existing = request.result;
-                        const incomingWorker = !p.source || p.source === 'worker';
-                        const existingSimulation = existing && (existing.source === 'simulated' || existing.source === 'simulated-hourly' || existing.source === 'reconstructed-site');
-                        const replaceDaily = existing && existing.source === 'simulated' && p.source === 'simulated-hourly';
-                        const refreshHourly = existing && existing.source === 'simulated-hourly' && p.source === 'simulated-hourly' && (existing.v !== p.v || existing.wallTime !== p.wallTime);
-                        if (!existing || (incomingWorker && existingSimulation) || replaceDaily || refreshHourly) store.put(p);
-                    };
+                    if (shouldReplaceArchivePoint(memoryArchive.get(p.t), p)) memoryArchive.set(p.t, p);
                 }
-                tx.oncomplete = () => resolve(valid.length);
-                tx.onerror = () => reject(tx.error);
-                tx.onabort = () => reject(tx.error || new Error('Archive transaction aborted'));
-            });
+                return valid.length;
+            }
         }
         async function readArchivePoints() {
-            const db = await openHistoryArchive();
-            return new Promise((resolve, reject) => {
-                const req = db.transaction('snapshots', 'readonly').objectStore('snapshots').getAll();
-                req.onsuccess = () => resolve(req.result);
-                req.onerror = () => reject(req.error);
-            });
+            let stored = [];
+            try {
+                const db = await openHistoryArchive();
+                stored = await new Promise((resolve, reject) => {
+                    const req = db.transaction('snapshots', 'readonly').objectStore('snapshots').getAll();
+                    req.onsuccess = () => resolve(req.result);
+                    req.onerror = () => reject(req.error);
+                });
+            } catch (_) { /* Use the page-session cache when browser storage is unavailable. */ }
+            if (!memoryArchive.size) return stored;
+            const combined = new Map(stored.map(p => [p.t, p]));
+            for (const p of memoryArchive.values()) {
+                if (shouldReplaceArchivePoint(combined.get(p.t), p)) combined.set(p.t, p);
+            }
+            return [...combined.values()].sort((a, b) => a.t - b.t);
         }
         function archiveStatus(message) {
             const el = document.getElementById('historyArchiveStatus');
@@ -1133,19 +1152,36 @@
                 || (!chartPresetActive && !chartManualNavigation && chartDetailMode && applyRelativeChartRange(chartDetailMode));
             if (!restored) renderActiveChart(false);
         }
+        async function fetchWorkerHistory(path, isValid, timeoutMs = 15000) {
+            const bases = [...new Set([CUSTOM_PROXY_URL, DEFAULT_WORKER_URL]
+                .map(value => (value || '').trim().replace(/\/+$/, '')).filter(Boolean))];
+            let lastError, emptyResponse;
+            for (const base of bases) {
+                try {
+                    const res = await fetchWithTimeout(`${base}${path}`, base === DEFAULT_WORKER_URL ? timeoutMs : Math.min(timeoutMs, 5000));
+                    if (!res.ok) throw new Error(`history HTTP ${res.status}`);
+                    const data = await res.json();
+                    if (!isValid(data)) throw new Error('Invalid history response');
+                    const empty = Array.isArray(data) ? data.length === 0 :
+                        Array.isArray(data.points) && !data.points.length && !data.legacy.length && !data.cursor;
+                    if (empty && base !== DEFAULT_WORKER_URL && bases.includes(DEFAULT_WORKER_URL)) {
+                        emptyResponse = data;
+                        continue;
+                    }
+                    return data;
+                } catch (e) { lastError = e; }
+            }
+            if (emptyResponse !== undefined) return emptyResponse;
+            throw lastError || new Error('Worker URL not configured');
+        }
         async function syncWorkerHistory(full = false) {
             try {
-                const base = CUSTOM_PROXY_URL.replace(/\/+$/, '');
-                if (!base) throw new Error('Worker URL not configured');
                 // Fetch the latest hours first; the complete archive may need many pages.
                 // An unavailable recent endpoint must not prevent the full sync.
                 if (full) {
                     try {
                         const since = Date.now() - 4 * 60 * 60 * 1000;
-                        const response = await fetchWithTimeout(`${base}/recent?since=${since}`, 15000);
-                        if (!response.ok) throw new Error(`recent HTTP ${response.status}`);
-                        const recent = await response.json();
-                        if (!Array.isArray(recent)) throw new Error('Invalid recent history response');
+                        const recent = await fetchWorkerHistory(`/recent?since=${since}`, Array.isArray);
                         if (recent.length) {
                             await saveArchivePoints(recent);
                             await refreshArchiveChart();
@@ -1158,10 +1194,8 @@
                 if (full) {
                     let cursor = null;
                     do {
-                        const res = await fetchWithTimeout(`${base}/archive${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`, 15000);
-                        if (!res.ok) throw new Error(`archive HTTP ${res.status}`);
-                        const page = await res.json();
-                        if (!Array.isArray(page.points) || !Array.isArray(page.legacy)) break;
+                        const page = await fetchWorkerHistory(`/archive${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`,
+                            data => Array.isArray(data?.points) && Array.isArray(data?.legacy));
                         usedArchive = true;
                         await saveArchivePoints([...page.legacy, ...page.points]);
                         cursor = page.cursor;
@@ -1173,20 +1207,14 @@
                     const since = Math.max(1, latestWorkerSnapshotAt - 2 * 60 * 60 * 1000);
                     if (Date.now() - since <= 8 * 86400000) {
                         try {
-                            const response = await fetchWithTimeout(`${base}/recent?since=${since}`, 15000);
-                            if (response.ok) {
-                                const recent = await response.json();
-                                if (Array.isArray(recent)) { await saveArchivePoints(recent); usedRecent = true; }
-                            }
+                            const recent = await fetchWorkerHistory(`/recent?since=${since}`, Array.isArray);
+                            await saveArchivePoints(recent); usedRecent = true;
                         } catch (e) { console.warn('Incremental history unavailable; trying seven-day history', e); }
                     }
                 }
                 const reconcile = !full && Date.now() - lastHistoryReconcileAt >= 86400000;
                 if ((full && !usedArchive) || (!full && (!usedRecent || reconcile))) {
-                    const res = await fetchWithTimeout(`${base}/history`, 15000);
-                    if (!res.ok) throw new Error(`history HTTP ${res.status}`);
-                    const points = await res.json();
-                    if (!Array.isArray(points)) throw new Error('Invalid history response');
+                    const points = await fetchWorkerHistory('/history', Array.isArray);
                     await saveArchivePoints(points);
                     lastHistoryReconcileAt = Date.now();
                 }
@@ -2329,10 +2357,8 @@
             }
 
             try {
-                const histBase = (CUSTOM_PROXY_URL || 'https://crimson-lab-24.omererek9902.workers.dev').replace(/\/+$/, '');
-                const hRes = await fetchWithTimeout(`${histBase}/history`, 5000);
-                if (hRes.ok) {
-                    const hList = await hRes.json();
+                {
+                    const hList = await fetchWorkerHistory('/history', Array.isArray, 5000);
                     if (Array.isArray(hList)) {
                         cfHistory = hList
                             .filter(pt => pt && typeof pt.t === 'number' && typeof pt.v === 'number')
@@ -2747,6 +2773,9 @@
                     list.push(`${CUSTOM_PROXY_URL.replace(/\/+$/, '')}${sep}url=${encoded}`);
                 }
             }
+            // A stale custom proxy must not prevent the cross-rate charts from loading.
+            const standardProxy = `${DEFAULT_WORKER_URL.replace(/\/+$/, '')}/?url=${encoded}`;
+            if (!list.includes(standardProxy)) list.push(standardProxy);
             list.push(`https://api.allorigins.win/get?url=${encoded}`);
             list.push(`https://corsproxy.io/?url=${encoded}`);
             list.push(`https://api.allorigins.win/raw?url=${encoded}`);
@@ -3242,7 +3271,7 @@
         loadCrossHistory();
         setInterval(refreshCrossReferenceRates, 300000);
         setInterval(loadCrossHistory, 300000);
-        seedSuppliedHistory().then(() => refreshArchiveChart()).then(() => syncWorkerHistory(true)).then(async () => {
+        syncWorkerHistory(true).then(() => seedSuppliedHistory()).then(() => refreshArchiveChart()).then(async () => {
             if (!chartManualNavigation) await selectQuickRange(chartDetailMode || '3h');
             await firstMarketPoll;
             await loadLast1WeekChart();
