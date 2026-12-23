@@ -159,14 +159,20 @@
         .settings-compact { position: relative; }
         .settings-compact[open] { width: 100%; }
         .settings-content { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-        .news-row { display:flex; align-items:flex-start; gap:10px; padding:9px 12px; font-size:11px; border-bottom:1px solid #262a30; }
-        .news-row:hover { background:#111418; }
-        .news-tag { color:#00b8ff; font-size:10px; white-space:nowrap; min-width:64px; }
+        .news-row { display:grid; grid-template-columns:105px minmax(100px,180px) minmax(0,1fr); align-items:start; gap:4px 10px; width:100%; min-width:0; padding:9px 12px; font-size:11px; border-bottom:1px solid #262a30; }
+        .news-row:hover, .news-row:focus-visible { background:#111418; }
+        .news-row:focus-visible { outline:2px solid #ffb000; outline-offset:-2px; }
+        .news-tag { color:#00b8ff; font-size:10px; min-width:0; overflow-wrap:anywhere; }
         .news-time { color:#7a828e; font-size:10px; white-space:nowrap; }
-        .news-title { color:#e5e7eb; flex:1; line-height:1.4; }
+        .news-title { color:#e5e7eb; min-width:0; line-height:1.45; overflow-wrap:anywhere; }
         .news-link:hover .news-title { color:#ffb000; }
         .news-empty { color:#9ca3af; padding:14px 12px; }
-        @media (max-width: 640px) { .chart-select { min-height:40px; font-size:16px; } .news-row { flex-wrap:wrap; gap:5px 10px; } .news-title { flex-basis:100%; } }
+        .session-range { grid-column:1 / -1; display:flex; align-items:center; gap:8px; min-width:0; padding-top:6px; border-top:1px solid #262a30; color:#7a828e; font-size:10px; }
+        .session-range-label, .session-range-value { white-space:nowrap; }
+        .session-range-value { color:#ffb000; min-width:34px; text-align:right; }
+        .session-range-track { position:relative; flex:1; height:4px; min-width:30px; background:#323841; border-radius:4px; }
+        .session-range-marker { position:absolute; left:50%; top:50%; width:8px; height:8px; border-radius:50%; background:#ffb000; transform:translate(-50%,-50%); box-shadow:0 0 6px #ff990088; }
+        @media (max-width: 640px) { .chart-select { min-height:40px; font-size:16px; } }
 
         /* Chart navigation stays deliberately compact so the terminal remains dense. */
         .chart-nav {
@@ -296,9 +302,12 @@
             #basketPanel th:nth-child(2), #basketPanel td:nth-child(2) { display: none; }
             #basketPanel .settings-content input { font-size: 16px; }
             #obAsks, #obBids { font-size: 10px; line-height: 1.5; }
-            .news-row { flex-wrap: nowrap; gap: 5px; font-size: 10px; line-height: 1.4; padding: 6px 8px; }
-            .news-title { flex-basis: auto; }
-            .news-tag, .news-time { font-size: 9px; min-width: 0; }
+            .session-range { padding-top:5px; font-size:9px; }
+            #newsFeed { max-height: min(42dvh, 380px); }
+            .news-row { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:3px 8px; font-size:11px; padding:8px; }
+            .news-time { grid-column:1; grid-row:1; font-size:10px; }
+            .news-tag { grid-column:2; grid-row:1; text-align:right; font-size:10px; line-height:1.35; white-space:normal; overflow-wrap:anywhere; }
+            .news-title { grid-column:1 / -1; grid-row:2; font-size:11px; line-height:1.45; }
             #newsModal > div { max-height: 90dvh; overflow-y: auto; }
         }
         @media (max-width: 360px) {
@@ -383,6 +392,17 @@
             <div class="flex flex-col">
                 <span class="text-[10px] text-bbg-muted uppercase tracking-wide">Pricing Mode</span>
                 <span class="text-[11px] font-semibold text-bbg-cyan">BASKET ESTIMATE</span>
+            </div>
+            <div class="flex flex-col">
+                <span class="text-[10px] text-bbg-muted uppercase tracking-wide">Est. Spread</span>
+                <span id="kpiSpread" class="text-sm font-semibold text-bbg-amber">0.0002</span>
+            </div>
+            <div class="session-range" aria-label="Position within session range">
+                <span class="session-range-label">SESSION RANGE</span>
+                <div id="sessionRangeMeter" class="session-range-track" role="meter" aria-label="Position within session low and high" aria-valuemin="0" aria-valuemax="100" aria-valuetext="Waiting for session range">
+                    <span id="sessionRangeMarker" class="session-range-marker" hidden></span>
+                </div>
+                <span id="sessionRangePosition" class="session-range-value">--</span>
             </div>
             <span id="kpiTickRate" hidden></span>
         </section>
@@ -1758,6 +1778,7 @@
             document.getElementById('obTotalAsk').textContent = `ASK VOL: ${cumAsk.toFixed(1)}M`;
             document.getElementById('kpiBid').textContent = bestBid.toFixed(4);
             document.getElementById('kpiAsk').textContent = bestAsk.toFixed(4);
+            document.getElementById('kpiSpread').textContent = (bestAsk - bestBid).toFixed(4);
         }
 
         // ============================================================
@@ -1920,6 +1941,30 @@
             while (labels.length > maxPoints) { labels.shift(); data.shift(); }
         }
 
+        function getSessionRangePosition(price, low, high) {
+            if (![price, low, high].every(Number.isFinite) || high <= low) return null;
+            return Math.max(0, Math.min(100, (price - low) / (high - low) * 100));
+        }
+
+        function updateSessionRange(price, low, high) {
+            const position = getSessionRangePosition(price, low, high);
+            const marker = document.getElementById('sessionRangeMarker');
+            const meter = document.getElementById('sessionRangeMeter');
+            const label = document.getElementById('sessionRangePosition');
+            if (!marker || !meter || !label) return;
+            marker.hidden = position === null;
+            if (position === null) {
+                label.textContent = '--';
+                meter.removeAttribute('aria-valuenow');
+                meter.setAttribute('aria-valuetext', 'Waiting for session range');
+                return;
+            }
+            marker.style.left = `${position}%`;
+            label.textContent = `${Math.round(position)}%`;
+            meter.setAttribute('aria-valuenow', String(Math.round(position)));
+            meter.setAttribute('aria-valuetext', `${Math.round(position)}% of session range, low ${low.toFixed(4)}, high ${high.toFixed(4)}`);
+        }
+
         function stepTick() {
             if (!isPlaying) return;
             const prevPrice = displayedPrice;
@@ -1953,6 +1998,7 @@
             document.getElementById('changePct').textContent = `(${sign}${chgPct.toFixed(3)}%)`;
             document.getElementById('kpiHigh').textContent = sessionHigh.toFixed(4);
             document.getElementById('kpiLow').textContent = sessionLow.toFixed(4);
+            updateSessionRange(displayedPrice, sessionLow, sessionHigh);
             document.getElementById('kpiTickRate').textContent = `#${tickCount} | ${updateIntervalMs}ms`;
 
             const ts = formatNowTime(false);
