@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#090b0e">
+  <title>R.T. Short Term Reserves</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" crossorigin="anonymous" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="identity" href="#top" aria-label="R.T. Short Term Reserves home"><span class="brand-mark">R.T.</span><span class="brand-name">RESERVES <span>MONITOR</span></span></a>
+      <div class="topbar-right"><span id="connection" class="connection"><span class="status-dot"></span><span id="connectionText">CONNECTING</span></span><span class="topbar-divider"></span><span id="clock" class="clock">--:--:--</span><span class="timezone">ZURICH</span></div>
+    </div>
+  </header>
+  <main id="top" class="shell">
+    <section class="intro" aria-labelledby="page-title">
+      <div class="eyebrow"><span class="eyebrow-dash"></span>R.T. RESERVES <span class="eyebrow-separator">/</span> USD</div>
+      <div class="intro-head"><div><h1 id="page-title">Short Term Reserves</h1><p>A calculated view of the LTN reserve basket.</p></div><div class="reference-pill"><span class="pill-dot"></span>LTN / USD</div></div>
+    </section>
+    <section class="overview" aria-label="Reserve overview">
+      <div class="main-value"><div class="value-label">TOTAL RESERVES <span class="value-currency">USD</span></div><div class="hero-number"><span class="currency-sign">$</span><span id="reservesBig">—</span><span id="reservesUnit" class="hero-unit"></span></div><div id="reservesExact" class="exact-value">Awaiting latest LTN/USD value</div></div>
+      <div class="overview-metrics">
+        <div class="metric"><span>LTN / USD</span><strong id="ltnPrice">—</strong><small id="priceAsOf">Waiting for update</small></div>
+        <div class="metric"><span>LTN POLICY RATE</span><strong>7.5%</strong><small>Policy rate</small></div>
+        <div class="metric"><span>SELECTED PERIOD</span><strong id="periodChange">—</strong><small id="periodChangeLabel">1 week</small></div>
+      </div>
+    </section>
+    <section class="card chart-card" aria-labelledby="chart-title">
+      <div class="card-head"><div><div class="section-kicker">HISTORY</div><h2 id="chart-title">Reserve performance</h2><p class="card-subtitle">LTN/USD · RESERVE VALUE IN USD</p></div><div class="range-control" role="group" aria-label="Chart time period"><button class="range active" data-range="1w" aria-pressed="true">1W</button><button class="range" data-range="1m" aria-pressed="false">1M</button><button class="range" data-range="3m" aria-pressed="false">3M</button><button class="range" data-range="1y" aria-pressed="false">1Y</button><button class="range" data-range="hist" aria-pressed="false">HIST</button></div></div>
+      <div class="chart-display"><div id="chartLoading" class="chart-overlay" role="status">Loading reserve history…</div><canvas id="reservesChart" aria-label="Calculated reserve value over time" role="img"></canvas></div>
+      <div class="chart-meta"><span><span class="legend-line"></span> CALCULATED RESERVES</span><span id="windowLabel">—</span><span id="historyStatus">HOURLY VIEW</span></div>
+    </section>
+    <section class="card allocation-card" aria-labelledby="allocation-title">
+      <div class="allocation-head"><div><div class="section-kicker">COMPOSITION</div><h2 id="allocation-title">Reserve basket</h2><p class="card-subtitle">Weight and allocation based on the current LTN basket.</p></div><span class="allocation-asof" id="basketAsOf">—</span></div>
+      <div class="allocation-body">
+        <div class="composition-graphic"><div id="donut" class="donut" aria-hidden="true"><div class="donut-center"><span>RESERVE</span><strong>100<span>%</span></strong><small>ALLOCATION</small></div></div><div class="graphic-caption">FIVE BASKETS <span>·</span> ONE RESERVE</div></div>
+        <div class="basket-list" id="basketList" aria-live="polite">
+          <div class="basket-empty">Waiting for basket prices…</div>
+        </div>
+      </div>
+      <div class="allocation-foot"><span>Descriptions are labels only; weights reflect the underlying LTN basket.</span><span>REFRESHES HOURLY</span></div>
+    </section>
+    <footer><span>R.T. RESERVES MONITOR</span><span>CALCULATED FROM LTN/USD · ALL TIMES ZURICH</span></footer>
+  </main>
+</body>
+</html>
