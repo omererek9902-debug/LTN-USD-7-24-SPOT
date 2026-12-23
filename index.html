@@ -167,6 +167,8 @@
         .news-title { color:#e5e7eb; min-width:0; line-height:1.45; overflow-wrap:anywhere; }
         .news-link:hover .news-title { color:#ffb000; }
         .news-empty { color:#9ca3af; padding:14px 12px; }
+        .daily-change-pct { font-size:15px; font-weight:700; line-height:1.2; white-space:nowrap; }
+        .daily-change-abs { font-size:11px; font-weight:600; line-height:1.3; white-space:nowrap; }
         .session-range { grid-column:1 / -1; display:flex; align-items:center; gap:8px; min-width:0; padding-top:6px; border-top:1px solid #262a30; color:#7a828e; font-size:10px; }
         .session-range-label, .session-range-value { white-space:nowrap; }
         .session-range-value { color:#ffb000; min-width:34px; text-align:right; }
@@ -250,6 +252,27 @@
         .chart-nav-status { color: #ffb000; min-height: 12px; }
         #fxChart { cursor: grab; touch-action: pan-y; }
         #fxChart.chart-panning { cursor: grabbing; }
+        .market-side { display:flex; flex-direction:column; gap:10px; min-width:0; }
+        .cross-panel { min-width:0; }
+        .cross-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; }
+        .cross-heading h2 { color:#ff9900; font-weight:700; font-size:11px; letter-spacing:.04em; margin:0; }
+        .cross-heading span { color:#7a828e; font-size:10px; white-space:nowrap; }
+        .cross-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); background:#040608; }
+        .cross-card { min-width:0; padding:9px 10px 8px; border-bottom:1px solid #252a32; }
+        .cross-card:nth-child(odd) { border-right:1px solid #252a32; }
+        .cross-card:nth-last-child(-n+2) { border-bottom:0; }
+        .cross-card-top { display:flex; align-items:baseline; justify-content:space-between; gap:4px; }
+        .cross-symbol { color:#00b8ff; font-weight:700; font-size:11px; white-space:nowrap; }
+        .cross-period { color:#7a828e; font-size:9px; }
+        .cross-price { color:#e5e7eb; font-size:17px; font-weight:700; letter-spacing:-.03em; margin-top:4px; line-height:1.25; font-variant-numeric:tabular-nums; }
+        .cross-price small { color:#7a828e; font-size:9px; font-weight:500; margin-left:3px; letter-spacing:0; }
+        .cross-bottom { display:flex; align-items:center; justify-content:space-between; gap:5px; min-height:34px; }
+        .cross-change { color:#7a828e; font-size:10px; white-space:nowrap; }
+        .cross-change.up { color:#00d26a; } .cross-change.down { color:#ff3b30; }
+        .cross-spark { display:block; width:76px; height:30px; flex:0 1 76px; pointer-events:none; }
+        .cross-spark text { fill:#7a828e; font-size:7px; }
+        .cross-spark path { fill:none; stroke:#ff9900; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; vector-effect:non-scaling-stroke; }
+        .cross-footnote { padding:6px 10px; border-top:1px solid #252a32; color:#7a828e; font-size:9px; line-height:1.45; }
         .chart-time-toggle { display: none; }
         @media (min-width: 640px) { .chart-stage { height: 410px; } }
         .chart-nav-toggle { display: none; }
@@ -267,14 +290,17 @@
             main > section:first-child [class*="text-[11px]"] { font-size: 10px !important; }
             main > section:first-child .text-sm { font-size: 11px !important; }
             #spotPrice { font-size: 23px; line-height: 1.1; }
+            .daily-change-pct { font-size:14px; }
+            .daily-change-abs { font-size:10px; }
             .terminal-card-header { padding: 6px 8px; }
             .bbg-btn { min-height: 36px; min-width: 36px; font-size: 11px; }
             .chart-card > .terminal-card-header { order: 0; }
-            .chart-heading { display: grid !important; grid-template-columns: minmax(48px,1fr) auto auto; gap: 4px; width: 100%; }
-            .chart-heading > span { font-size: 10px; line-height: 1.25; min-width: 0; }
-            .chart-heading > [aria-label="Chart period"], .chart-heading > div:last-child { display: flex; gap: 2px; width: auto; }
+            .chart-heading { display: grid !important; grid-template-columns: minmax(0,1fr) auto; gap: 4px; width: 100%; }
+            .chart-heading > span { grid-column:1; grid-row:1; font-size: 10px; line-height: 1.25; min-width: 0; }
+            .chart-heading > div:last-child { display:flex; gap:2px; grid-column:2; grid-row:1; }
+            .chart-heading > [aria-label="Chart period"] { display:grid; grid-column:1 / -1; grid-row:2; grid-template-columns:repeat(3,minmax(0,1fr)) minmax(92px,1.5fr); gap:3px; width:100%; }
             .chart-heading .bbg-btn { min-height: 36px; min-width: 32px; padding: 2px 4px !important; font-size: 10px !important; }
-            .chart-heading > [aria-label="Chart period"] .chart-select { width: 80px; min-width: 0; min-height: 36px; font-size: 16px; padding: 2px; }
+            .chart-heading > [aria-label="Chart period"] .chart-select { width:100%; min-width: 0; min-height: 36px; font-size: 16px; padding: 2px; }
             .chart-stage { order: 1; height: clamp(280px, 39dvh, 360px); min-height: 280px; padding: 3px 2px; }
             .chart-summary { order: 2; padding: 5px 8px !important; gap: 4px !important; font-size: 10px !important; }
             .chart-summary > div { min-width: 0; flex-wrap: wrap; gap: 5px 10px !important; }
@@ -302,6 +328,12 @@
             #basketPanel th:nth-child(2), #basketPanel td:nth-child(2) { display: none; }
             #basketPanel .settings-content input { font-size: 16px; }
             #obAsks, #obBids { font-size: 10px; line-height: 1.5; }
+            .market-side { gap:7px; }
+            .cross-heading { padding:7px 9px; }
+            .cross-card { padding:8px 9px 6px; }
+            .cross-price { font-size:16px; }
+            .cross-spark { width:72px; height:28px; flex-basis:72px; }
+            .cross-footnote { padding:6px 9px; }
             .session-range { padding-top:5px; font-size:9px; }
             #newsFeed { max-height: min(42dvh, 380px); }
             .news-row { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:3px 8px; font-size:11px; padding:8px; }
@@ -309,10 +341,6 @@
             .news-tag { grid-column:2; grid-row:1; text-align:right; font-size:10px; line-height:1.35; white-space:normal; overflow-wrap:anywhere; }
             .news-title { grid-column:1 / -1; grid-row:2; font-size:11px; line-height:1.45; }
             #newsModal > div { max-height: 90dvh; overflow-y: auto; }
-        }
-        @media (max-width: 360px) {
-            .chart-heading { grid-template-columns: minmax(35px,1fr) auto auto; }
-            .chart-heading > [aria-label="Chart period"] .chart-select { width: 70px; }
         }
     </style>
 <style>*, ::before, ::after{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/* ! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com */*,::after,::before{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}::after,::before{--tw-content:''}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;tab-size:4;font-family:ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:"Roboto Mono", Consolas, "Courier New", monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0;padding:0}legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.fixed{position:fixed}.relative{position:relative}.sticky{position:sticky}.inset-0{inset:0px}.top-0{top:0px}.z-50{z-index:50}.col-span-2{grid-column:span 2 / span 2}.mx-auto{margin-left:auto;margin-right:auto}.-ml-1\.5{margin-left:-0.375rem}.mb-0\.5{margin-bottom:0.125rem}.ml-1{margin-left:0.25rem}.ml-1\.5{margin-left:0.375rem}.mt-auto{margin-top:auto}.inline-block{display:inline-block}.flex{display:flex}.grid{display:grid}.hidden{display:none}.h-0\.5{height:0.125rem}.h-2{height:0.5rem}.h-3{height:0.75rem}.h-3\.5{height:0.875rem}.h-\[300px\]{height:300px}.max-h-\[250px\]{max-height:250px}.min-h-screen{min-height:100vh}.w-1\.5{width:0.375rem}.w-2{width:0.5rem}.w-3{width:0.75rem}.w-36{width:9rem}.w-40{width:10rem}.w-full{width:100%}.w-px{width:1px}.max-w-2xl{max-width:42rem}.max-w-\[1920px\]{max-width:1920px}.shrink-0{flex-shrink:0}.flex-grow{flex-grow:1}.border-collapse{border-collapse:collapse}.cursor-pointer{cursor:pointer}.select-none{-webkit-user-select:none;user-select:none}.grid-cols-1{grid-template-columns:repeat(1, minmax(0, 1fr))}.grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.grid-cols-3{grid-template-columns:repeat(3, minmax(0, 1fr))}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-start{align-items:flex-start}.items-center{align-items:center}.items-baseline{align-items:baseline}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-1{gap:0.25rem}.gap-1\.5{gap:0.375rem}.gap-2{gap:0.5rem}.gap-2\.5{gap:0.625rem}.gap-3{gap:0.75rem}.gap-3\.5{gap:0.875rem}.gap-x-4{column-gap:1rem}.gap-y-2\.5{row-gap:0.625rem}.space-y-3 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.75rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.75rem * var(--tw-space-y-reverse))}.divide-y > :not([hidden]) ~ :not([hidden]){--tw-divide-y-reverse:0;border-top-width:calc(1px * calc(1 - var(--tw-divide-y-reverse)));border-bottom-width:calc(1px * var(--tw-divide-y-reverse))}.divide-bbg-border\/40 > :not([hidden]) ~ :not([hidden]){border-color:rgb(38 42 48 / 0.4)}.overflow-hidden{overflow:hidden}.overflow-x-auto{overflow-x:auto}.overflow-y-auto{overflow-y:auto}.rounded{border-radius:0.25rem}.rounded-\[1px\]{border-radius:1px}.rounded-full{border-radius:9999px}.rounded-lg{border-radius:0.5rem}.rounded-md{border-radius:0.375rem}.rounded-xl{border-radius:0.75rem}.border{border-width:1px}.border-y{border-top-width:1px;border-bottom-width:1px}.border-b{border-bottom-width:1px}.border-t{border-top-width:1px}.border-dashed{border-style:dashed}.\!border-bbg-cyan\/70{border-color:rgb(0 184 255 / 0.7) !important}.border-bbg-amber\/30{border-color:rgb(255 153 0 / 0.3)}.border-bbg-amber\/50{border-color:rgb(255 153 0 / 0.5)}.border-bbg-amber\/70{border-color:rgb(255 153 0 / 0.7)}.border-bbg-border\/60{border-color:rgb(38 42 48 / 0.6)}.border-bbg-border\/70{border-color:rgb(38 42 48 / 0.7)}.border-bbg-border\/80{border-color:rgb(38 42 48 / 0.8)}.border-bbg-cyan{--tw-border-opacity:1;border-color:rgb(0 184 255 / var(--tw-border-opacity, 1))}.border-bbg-cyan\/25{border-color:rgb(0 184 255 / 0.25)}.border-bbg-red\/40{border-color:rgb(255 59 48 / 0.4)}.border-bbg-amber\/40{border-color:rgb(255 153 0 / 0.4)}.border-bbg-cyan\/30{border-color:rgb(0 184 255 / 0.3)}.bg-\[\#040608\]{--tw-bg-opacity:1;background-color:rgb(4 6 8 / var(--tw-bg-opacity, 1))}.bg-\[\#070a0f\]{--tw-bg-opacity:1;background-color:rgb(7 10 15 / var(--tw-bg-opacity, 1))}.bg-\[\#090c11\]\/90{background-color:rgb(9 12 17 / 0.9)}.bg-\[\#0d1117\]{--tw-bg-opacity:1;background-color:rgb(13 17 23 / var(--tw-bg-opacity, 1))}.bg-\[\#121720\]{--tw-bg-opacity:1;background-color:rgb(18 23 32 / var(--tw-bg-opacity, 1))}.bg-bbg-amber{--tw-bg-opacity:1;background-color:rgb(255 153 0 / var(--tw-bg-opacity, 1))}.bg-bbg-amber\/15{background-color:rgb(255 153 0 / 0.15)}.bg-bbg-border\/80{background-color:rgb(38 42 48 / 0.8)}.bg-bbg-cyan\/10{background-color:rgb(0 184 255 / 0.1)}.bg-bbg-green{--tw-bg-opacity:1;background-color:rgb(0 210 106 / var(--tw-bg-opacity, 1))}.bg-bbg-red\/15{background-color:rgb(255 59 48 / 0.15)}.bg-bbg-surface{--tw-bg-opacity:1;background-color:rgb(17 20 24 / var(--tw-bg-opacity, 1))}.bg-black{--tw-bg-opacity:1;background-color:rgb(0 0 0 / var(--tw-bg-opacity, 1))}.bg-black\/40{background-color:rgb(0 0 0 / 0.4)}.bg-black\/50{background-color:rgb(0 0 0 / 0.5)}.bg-black\/80{background-color:rgb(0 0 0 / 0.8)}.bg-bbg-amber\/20{background-color:rgb(255 153 0 / 0.2)}.bg-bbg-cyan\/15{background-color:rgb(0 184 255 / 0.15)}.bg-bbg-green\/15{background-color:rgb(0 210 106 / 0.15)}.bg-bbg-red\/20{background-color:rgb(255 59 48 / 0.2)}.bg-gradient-to-b{background-image:linear-gradient(to bottom, var(--tw-gradient-stops))}.bg-gradient-to-r{background-image:linear-gradient(to right, var(--tw-gradient-stops))}.from-bbg-amber{--tw-gradient-from:#ff9900 var(--tw-gradient-from-position);--tw-gradient-to:rgb(255 153 0 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-bbg-amberLight{--tw-gradient-from:#ffb000 var(--tw-gradient-from-position);--tw-gradient-to:rgb(255 176 0 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.to-bbg-amber{--tw-gradient-to:#ff9900 var(--tw-gradient-to-position)}.to-bbg-amberLight{--tw-gradient-to:#ffb000 var(--tw-gradient-to-position)}.p-0\.5{padding:0.125rem}.p-2{padding:0.5rem}.p-4{padding:1rem}.\!px-2{padding-left:0.5rem !important;padding-right:0.5rem !important}.\!py-0\.5{padding-top:0.125rem !important;padding-bottom:0.125rem !important}.\!py-1{padding-top:0.25rem !important;padding-bottom:0.25rem !important}.px-1\.5{padding-left:0.375rem;padding-right:0.375rem}.px-2{padding-left:0.5rem;padding-right:0.5rem}.px-2\.5{padding-left:0.625rem;padding-right:0.625rem}.px-3{padding-left:0.75rem;padding-right:0.75rem}.px-3\.5{padding-left:0.875rem;padding-right:0.875rem}.px-4{padding-left:1rem;padding-right:1rem}.py-0\.5{padding-top:0.125rem;padding-bottom:0.125rem}.py-1{padding-top:0.25rem;padding-bottom:0.25rem}.py-1\.5{padding-top:0.375rem;padding-bottom:0.375rem}.py-2{padding-top:0.5rem;padding-bottom:0.5rem}.py-2\.5{padding-top:0.625rem;padding-bottom:0.625rem}.py-\[1px\]{padding-top:1px;padding-bottom:1px}.pr-3{padding-right:0.75rem}.pt-2{padding-top:0.5rem}.pt-0\.5{padding-top:0.125rem}.text-left{text-align:left}.text-right{text-align:right}.font-mono{font-family:"Roboto Mono", Consolas, "Courier New", monospace}.\!text-\[10px\]{font-size:10px !important}.text-2xl{font-size:1.5rem;line-height:2rem}.text-\[10px\]{font-size:10px}.text-\[11px\]{font-size:11px}.text-\[12px\]{font-size:12px}.text-\[9px\]{font-size:9px}.text-base{font-size:1rem;line-height:1.5rem}.text-sm{font-size:0.875rem;line-height:1.25rem}.font-bold{font-weight:700}.font-medium{font-weight:500}.font-semibold{font-weight:600}.uppercase{text-transform:uppercase}.leading-\[1\.65\]{line-height:1.65}.leading-relaxed{line-height:1.625}.leading-snug{line-height:1.375}.leading-tight{line-height:1.25}.tracking-tight{letter-spacing:-0.025em}.tracking-wide{letter-spacing:0.025em}.tracking-wider{letter-spacing:0.05em}.\!text-bbg-cyan{--tw-text-opacity:1 !important;color:rgb(0 184 255 / var(--tw-text-opacity, 1)) !important}.text-bbg-amber{--tw-text-opacity:1;color:rgb(255 153 0 / var(--tw-text-opacity, 1))}.text-bbg-cyan{--tw-text-opacity:1;color:rgb(0 184 255 / var(--tw-text-opacity, 1))}.text-bbg-green{--tw-text-opacity:1;color:rgb(0 210 106 / var(--tw-text-opacity, 1))}.text-bbg-muted{--tw-text-opacity:1;color:rgb(122 130 142 / var(--tw-text-opacity, 1))}.text-bbg-red{--tw-text-opacity:1;color:rgb(255 59 48 / var(--tw-text-opacity, 1))}.text-black{--tw-text-opacity:1;color:rgb(0 0 0 / var(--tw-text-opacity, 1))}.text-gray-100{--tw-text-opacity:1;color:rgb(243 244 246 / var(--tw-text-opacity, 1))}.text-gray-200{--tw-text-opacity:1;color:rgb(229 231 235 / var(--tw-text-opacity, 1))}.text-gray-300{--tw-text-opacity:1;color:rgb(209 213 219 / var(--tw-text-opacity, 1))}.text-white{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.shadow-2xl{--tw-shadow:0 25px 50px -12px rgb(0 0 0 / 0.25);--tw-shadow-colored:0 25px 50px -12px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-inner{--tw-shadow:inset 0 2px 4px 0 rgb(0 0 0 / 0.05);--tw-shadow-colored:inset 0 2px 4px 0 var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-lg{--tw-shadow:0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 10px 15px -3px var(--tw-shadow-color), 0 4px 6px -4px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-md{--tw-shadow:0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 4px 6px -1px var(--tw-shadow-color), 0 2px 4px -2px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-bbg-amber\/20{--tw-shadow-color:rgb(255 153 0 / 0.2);--tw-shadow:var(--tw-shadow-colored)}.shadow-black\/40{--tw-shadow-color:rgb(0 0 0 / 0.4);--tw-shadow:var(--tw-shadow-colored)}.outline-none{outline:2px solid transparent;outline-offset:2px}.backdrop-blur-md{--tw-backdrop-blur:blur(12px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.backdrop-blur-sm{--tw-backdrop-blur:blur(4px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.transition-colors{transition-property:color, background-color, border-color, fill, stroke, -webkit-text-decoration-color;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, -webkit-text-decoration-color;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.hover\:\!bg-bbg-cyan:hover{--tw-bg-opacity:1 !important;background-color:rgb(0 184 255 / var(--tw-bg-opacity, 1)) !important}.hover\:bg-gray-900:hover{--tw-bg-opacity:1;background-color:rgb(17 24 39 / var(--tw-bg-opacity, 1))}.hover\:bg-bbg-surface\/60:hover{background-color:rgb(17 20 24 / 0.6)}.hover\:bg-bbg-surface\/70:hover{background-color:rgb(17 20 24 / 0.7)}.hover\:\!text-black:hover{--tw-text-opacity:1 !important;color:rgb(0 0 0 / var(--tw-text-opacity, 1)) !important}.focus\:border-bbg-amber:focus{--tw-border-opacity:1;border-color:rgb(255 153 0 / var(--tw-border-opacity, 1))}@media (min-width: 640px){.sm\:col-span-2{grid-column:span 2 / span 2}.sm\:h-\[360px\]{height:360px}.sm\:select-auto{-webkit-user-select:auto;user-select:auto}.sm\:grid-cols-4{grid-template-columns:repeat(4, minmax(0, 1fr))}.sm\:p-3{padding:0.75rem}.sm\:px-4{padding-left:1rem;padding-right:1rem}.sm\:text-3xl{font-size:1.875rem;line-height:2.25rem}}@media (min-width: 768px){.md\:flex{display:flex}}@media (min-width: 1024px){.lg\:col-span-2{grid-column:span 2 / span 2}.lg\:col-span-4{grid-column:span 4 / span 4}.lg\:col-span-8{grid-column:span 8 / span 8}.lg\:grid-cols-12{grid-template-columns:repeat(12, minmax(0, 1fr))}.lg\:grid-cols-8{grid-template-columns:repeat(8, minmax(0, 1fr))}.lg\:border-r{border-right-width:1px}}</style></head>
@@ -367,19 +395,20 @@
                         <span id="spotArrow" class="text-sm font-bold text-bbg-red">▼</span>
                     </div>
                 </div>
-                <div class="text-[11px] leading-tight">
-                    <div id="changeAbs" class="font-semibold text-bbg-green">+0.0072</div>
-                    <div id="changePct" class="text-bbg-muted">(+0.250%)</div>
+                <div class="text-[11px] leading-tight" aria-label="Change over the visible chart range">
+                    <div id="changePct" class="daily-change-pct text-bbg-muted">—</div>
+                    <div id="changeAbs" class="daily-change-abs text-bbg-muted">—</div>
+                    <div class="text-[9px] text-bbg-muted">CHART RANGE</div>
                 </div>
             </div>
 
             <div class="flex flex-col">
-                <span class="text-[10px] text-bbg-muted uppercase tracking-wide">Est. Bid</span>
-                <span id="kpiBid" class="text-sm font-bold text-bbg-green">2.9108</span>
+                <span class="text-[10px] text-bbg-muted uppercase tracking-wide">View High</span>
+                <span id="kpiViewHigh" class="text-sm font-bold text-bbg-green">—</span>
             </div>
             <div class="flex flex-col">
-                <span class="text-[10px] text-bbg-muted uppercase tracking-wide">Est. Ask</span>
-                <span id="kpiAsk" class="text-sm font-bold text-bbg-red">2.9110</span>
+                <span class="text-[10px] text-bbg-muted uppercase tracking-wide">View Low</span>
+                <span id="kpiViewLow" class="text-sm font-bold text-bbg-red">—</span>
             </div>
             <div class="flex flex-col">
                 <span class="text-[10px] text-bbg-muted uppercase tracking-wide">Session High</span>
@@ -416,12 +445,13 @@
                     <div class="chart-heading flex items-center gap-2.5">
                         <span class="text-bbg-amber font-bold text-[11px] uppercase tracking-wide">LTNUSD Curncy — NAV Chart</span>
                         <div class="flex items-center gap-1 bg-black/50 p-0.5 rounded-md border border-bbg-border/60" aria-label="Chart period">
-                            <button id="btnPreset24h" type="button" onclick="selectQuickRange('24h')" class="bbg-btn active">1D</button>
+                            <button id="btnPreset3h" type="button" onclick="selectQuickRange('3h')" class="bbg-btn active">3H</button>
+                            <button id="btnPreset24h" type="button" onclick="selectQuickRange('24h')" class="bbg-btn">1D</button>
                             <button id="btnPreset7d" type="button" onclick="selectQuickRange('7d')" class="bbg-btn">1W</button>
                             <select id="chartPeriodSelect" class="chart-select" aria-label="More chart periods" onchange="if (this.value) selectQuickRange(this.value)">
-                                <option value="">MORE ▾</option>
+                                <option value="">MORE</option>
                                 <option value="15m">15 MIN</option><option value="1h">1 HOUR</option>
-                                <option value="3h">3 HOURS</option><option value="6h">6 HOURS</option>
+                                <option value="6h">6 HOURS</option>
                                 <option value="12h">12 HOURS</option><option value="3d">3 DAYS</option>
                                 <option value="1m">1 MONTH</option><option value="1y">1 YEAR</option>
                                 <option value="hist">FULL HISTORY</option>
@@ -489,7 +519,8 @@
             </div>
 
             <!-- LEVEL 2 ORDER BOOK / DOM -->
-            <div id="orderBookPanel" class="lg:col-span-4 terminal-card flex flex-col">
+            <div class="lg:col-span-4 market-side">
+            <div id="orderBookPanel" class="terminal-card flex flex-col">
                 <div class="terminal-card-header px-3 py-2 flex items-center justify-between">
                     <span class="text-bbg-amber font-bold text-[11px] uppercase tracking-wide">OMON — Estimated Order Book</span>
                     <span class="text-[10px] text-bbg-cyan bg-bbg-cyan/10 border border-bbg-cyan/25 px-1.5 py-0.5 rounded font-semibold">SIZE: $M</span>
@@ -595,6 +626,17 @@
                     <span class="text-bbg-muted">SIMULATED DEPTH</span>
                     <span class="text-bbg-red font-semibold" id="obTotalAsk">ASK VOL: 12.0M</span>
                 </div>
+            </div>
+            <section class="terminal-card cross-panel" aria-label="LTN currency pairs">
+                <div class="terminal-card-header cross-heading"><h2>LTN CROSS RATES</h2><span>1D</span></div>
+                <div class="cross-grid">
+                    <div class="cross-card" data-cross="EUR"><div class="cross-card-top"><span class="cross-symbol">LTN/EUR</span><span class="cross-period">1D <span data-cross-source></span></span></div><div class="cross-price"><span data-cross-price>—</span><small>EUR</small></div><div class="cross-bottom"><span class="cross-change" data-cross-change>—</span><svg class="cross-spark" viewBox="0 0 76 30" role="img" aria-label="LTN/EUR one-day history"><path></path><text x="38" y="17" text-anchor="middle">NO DATA</text></svg></div></div>
+                    <div class="cross-card" data-cross="JPY"><div class="cross-card-top"><span class="cross-symbol">LTN/JPY</span><span class="cross-period">1D <span data-cross-source></span></span></div><div class="cross-price"><span data-cross-price>—</span><small>JPY</small></div><div class="cross-bottom"><span class="cross-change" data-cross-change>—</span><svg class="cross-spark" viewBox="0 0 76 30" role="img" aria-label="LTN/JPY one-day history"><path></path><text x="38" y="17" text-anchor="middle">NO DATA</text></svg></div></div>
+                    <div class="cross-card" data-cross="GBP"><div class="cross-card-top"><span class="cross-symbol">LTN/GBP</span><span class="cross-period">1D <span data-cross-source></span></span></div><div class="cross-price"><span data-cross-price>—</span><small>GBP</small></div><div class="cross-bottom"><span class="cross-change" data-cross-change>—</span><svg class="cross-spark" viewBox="0 0 76 30" role="img" aria-label="LTN/GBP one-day history"><path></path><text x="38" y="17" text-anchor="middle">NO DATA</text></svg></div></div>
+                    <div class="cross-card" data-cross="XAU"><div class="cross-card-top"><span class="cross-symbol">XAU/LTN</span><span class="cross-period">1D <span data-cross-source></span></span></div><div class="cross-price"><span data-cross-price>—</span><small>LTN</small></div><div class="cross-bottom"><span class="cross-change" data-cross-change>—</span><svg class="cross-spark" viewBox="0 0 76 30" role="img" aria-label="XAU/LTN one-day history for one troy ounce"><path></path><text x="38" y="17" text-anchor="middle">NO DATA</text></svg></div></div>
+                </div>
+                <div class="cross-footnote">FX: LATEST AVAILABLE · XAU: PAXG PROXY (TROY OZ)</div>
+            </section>
             </div>
         </section>
 
@@ -769,6 +811,25 @@
         let sessionAlertState = null;
 
         const FX_RATES = { EURUSD: 1.0719, USDCHF: 0.8677 };
+        // Last verified Frankfurter reference rates are used temporarily if the local browser cannot fetch yet.
+        // The dated seed expires after 72 hours; it is never represented as a live market quote.
+        const CROSS_SEED_DATE = '2026-12-22';
+        const CROSS_SEED_RATES = { EUR: 0.93545, JPY: 161.68, GBP: 0.78212 };
+        const CROSS_FX = { EUR: null, JPY: null, GBP: null };
+        let crossReferenceDate = '';
+        function updateCrossReferenceRates(data) {
+            const t = Date.parse(`${data?.date || ''}T00:00:00Z`), age = Date.now() - t;
+            if (!Number.isFinite(t) || age < 0 || age > 72 * 3600000 || (crossReferenceDate && data.date < crossReferenceDate)) return false;
+            let applied = false;
+            for (const code of ['EUR','JPY','GBP']) if (Number.isFinite(data?.rates?.[code]) && data.rates[code] > 0) {
+                CROSS_FX[code] = data.rates[code]; applied = true;
+            }
+            if (applied) crossReferenceDate = data.date;
+            return applied;
+        }
+        updateCrossReferenceRates({date:CROSS_SEED_DATE, rates:CROSS_SEED_RATES});
+        const CROSS_HISTORY = { EUR: [], JPY: [], GBP: [], XAU: [] };
+        const CROSS_SYMBOLS = { EUR:'EURUSD=X', JPY:'JPY=X', GBP:'GBPUSD=X', XAU:'PAXG-USD' };
 
         const BASKET_FACTORS = [
             { symbol: 'BTC/USD', name: 'Bitcoin Spot', units: 0.0000175, ccy: 'USD', price: 44600, prevPrice: 44600, liveAnchor: 44600, cgId: 'bitcoin', yahoo: null, source: 'INIT', live: false, lastUpdated: 0, beta: 1.45 },
@@ -906,8 +967,11 @@
         const archiveBreaks = [];
         const archiveWallTimes = [];
         const archiveAdjustments = [];
-        let chartDetailMode = null;
+        let chartDetailMode = '3h';
         let chartRenderedSeries = null;
+        let chartPresetActive = false;
+        let chartSelectionVersion = 0;
+        let chartManualNavigation = false;
 
         // The chart retains the complete selected period and only changes the visible category range.
         // This makes long periods responsive and gives the user deterministic time scrolling.
@@ -1046,6 +1110,7 @@
                 gapCoverageStatus.textContent = ` | ESTIMATED ARCHIVE: ${gapHours}/184`;
             }
             archiveStatus(`${stored.length.toLocaleString()} LOCAL POINTS`);
+            renderCrossCharts();
             return stored.length;
         }
         async function syncWorkerHistory(full = false) {
@@ -1092,7 +1157,9 @@
                 if (full) { lastFullHistorySyncAt = Date.now(); lastHistoryReconcileAt = Date.now(); }
                 await refreshArchiveChart();
                 evaluateRecordedMove();
-                if (chartMode === 'archive') renderActiveChart(false);
+                if (chartMode === 'archive') {
+                    if (!(chartPresetActive && chartViewport.pinnedToLatest && chartDetailMode && applyRelativeChartRange(chartDetailMode))) renderActiveChart(false);
+                }
             } catch (e) {
                 archiveStatus(`SYNC UNAVAILABLE — ${e.message}`);
                 console.warn('History archive sync failed', e);
@@ -1229,7 +1296,8 @@
             for (let i = 0; i < series.length; i++) {
                 const c = series[i];
                 const o = i === 0 ? (openSeed ?? c) : series[i - 1];
-                const spread = Math.max(Math.abs(c - o) * 0.35, c * 0.00018);
+                const shortView = chartMode === 'archive' && chartDetailMode === '3h';
+                const spread = Math.max(Math.abs(c - o) * (shortView ? 0.22 : 0.35), c * (shortView ? 0.000025 : 0.00018));
                 const h = Math.max(o, c) + spread;
                 const l = Math.min(o, c) - spread;
                 candles.push({ o, h, l, c });
@@ -1293,15 +1361,26 @@
             afterDatasetsDraw(chart) {
                 if (chartMode !== 'archive' || !chartViewport.pinnedToLatest || !archiveTimes.length) return;
                 const i = archiveTimes.length - 1;
-                if (Date.now() - archiveTimes[i] > 15 * 60000) return;
-                const x = chart.scales.x.getPixelForValue(archiveTimes[i]);
-                const y = chart.scales.y.getPixelForValue(archiveData[i] * (1 + displayDrift));
+                const age = Date.now() - archiveTimes[i];
+                if (age < 0 || age > 15 * 60000) return;
+                const shortView = chartDetailMode === '3h';
+                const recordedX = chart.scales.x.getPixelForValue(archiveTimes[i]);
+                const recordedY = chart.scales.y.getPixelForValue(archiveData[i]);
+                const time = shortView ? Math.min(Date.now(), chart.scales.x.max) : archiveTimes[i];
+                const price = shortView ? displayedPrice : archiveData[i] * (1 + displayDrift);
+                const x = chart.scales.x.getPixelForValue(time);
+                const y = chart.scales.y.getPixelForValue(price);
                 const area = chart.chartArea;
                 if (x < area.left || x > area.right || y < area.top || y > area.bottom) return;
                 const context = chart.ctx;
                 context.save();
                 context.beginPath(); context.rect(area.left, area.top, area.width, area.height); context.clip();
-                context.beginPath(); context.arc(x, y, 3, 0, Math.PI * 2);
+                if (shortView && Number.isFinite(recordedX) && Number.isFinite(recordedY)) {
+                    context.setLineDash([3, 3]); context.strokeStyle = 'rgba(255,176,0,0.65)'; context.lineWidth = 1;
+                    context.beginPath(); context.moveTo(recordedX, recordedY); context.lineTo(x, y); context.stroke();
+                    context.setLineDash([]);
+                }
+                context.beginPath(); context.arc(Math.min(x, area.right - 3), y, 3, 0, Math.PI * 2);
                 context.fillStyle = '#ffb000'; context.fill(); context.restore();
             }
         };
@@ -1462,6 +1541,10 @@
             if (!visible.length) return;
             let low = Infinity, high = -Infinity;
             for (const value of visible) { if (value < low) low = value; if (value > high) high = value; }
+            const recent = getVisibleRangeChange(series, chartViewport, size, displayedPrice, Date.now());
+            if (chartMode === 'archive' && chartDetailMode === '3h' && recent?.useLive) {
+                low = Math.min(low, recent.end); high = Math.max(high, recent.end);
+            }
             const midpoint = (low + high) / 2;
             // A tight, symmetric buffer keeps the price action legible without clipping candle wicks.
             const minimumRange = Math.max(Math.abs(midpoint) * 0.002, 0.006);
@@ -1476,7 +1559,7 @@
                 document.getElementById(`btnPreset${key}`)?.classList.toggle('active', key === activeKey);
             });
             const picker = document.getElementById('chartPeriodSelect');
-            if (picker) picker.value = activeKey && activeKey !== '24h' && activeKey !== '7d' ? activeKey : '';
+            if (picker) picker.value = activeKey && activeKey !== '3h' && activeKey !== '24h' && activeKey !== '7d' ? activeKey : '';
         }
 
         function chartHasShortTimeWindow() {
@@ -1511,8 +1594,11 @@
                 fxChart.options.scales.x.type = 'linear';
                 const firstTime = series.times[chartViewport.start];
                 const lastTime = series.times[endIndex];
-                fxChart.options.scales.x.min = Number.isFinite(firstTime) ? firstTime : 0;
-                fxChart.options.scales.x.max = Number.isFinite(lastTime) && lastTime > firstTime ? lastTime : (Number.isFinite(firstTime) ? firstTime + 60000 : 1);
+                const now = Date.now();
+                const isRecent3h = chartDetailMode === '3h' && chartViewport.pinnedToLatest && endIndex === length - 1
+                    && Number.isFinite(lastTime) && now >= lastTime && now - lastTime <= 15 * 60000;
+                fxChart.options.scales.x.min = isRecent3h && chartPresetActive ? now - 3 * 3600000 : (Number.isFinite(firstTime) ? firstTime : 0);
+                fxChart.options.scales.x.max = isRecent3h ? now : (Number.isFinite(lastTime) && lastTime > firstTime ? lastTime : (Number.isFinite(firstTime) ? firstTime + 60000 : 1));
             } else {
                 fxChart.options.scales.x.type = 'linear';
                 fxChart.options.scales.x.min = chartViewport.start;
@@ -1552,12 +1638,14 @@
             fxChart.data.datasets[0].data = view.data.map((value, i) => ({ x: isArchive ? view.times[i] : view.positions[i], y: value }));
             fxChart.data.datasets[1].data = view.data.map((_, i) => ({ x: isArchive ? view.times[i] : view.positions[i], y: series.data[0] || BASE_PRICE }));
             fxChart.update('none');
+            updateVisibleRangeChange();
             updateChartPeriodChange();
         }
 
         function setChartViewport(value) {
             const series = getActiveChartSeries();
             const maxStart = Math.max(0, series.data.length - getViewportSize(series.data.length));
+            chartSelectionVersion++; chartPresetActive = false; chartManualNavigation = true;
             chartViewport.start = Math.max(0, Math.min(Number(value) || 0, maxStart));
             chartViewport.pinnedToLatest = chartViewport.start >= maxStart;
             updateQuickRangeButtons(chartDetailMode === '3h' ? '3h' : null);
@@ -1565,11 +1653,13 @@
         }
 
         function resetChartViewport() {
+            chartSelectionVersion++; chartPresetActive = false; chartManualNavigation = true;
             chartViewport.pinnedToLatest = true;
             renderActiveChart(true);
         }
 
         function fitChartViewport() {
+            chartSelectionVersion++; chartPresetActive = false; chartManualNavigation = true;
             chartViewport.size = 0;
             chartViewport.pinnedToLatest = true;
             renderActiveChart(true);
@@ -1597,6 +1687,7 @@
             const minSize = Math.min(length, chartMode === '7d' ? 8 : 12);
             const nextSize = Math.max(minSize, Math.min(length, Math.round(currentSize * (direction > 0 ? 0.68 : 1.45))));
             if (nextSize === currentSize) return;
+            chartSelectionVersion++; chartPresetActive = false; chartManualNavigation = true;
             const centre = (Number(chartViewport.start) || 0) + currentSize / 2;
             chartViewport.size = nextSize;
             const maxStart = Math.max(0, length - nextSize);
@@ -1618,6 +1709,7 @@
             const cutoff = Date.now() - preset.ms;
             let first = timestamps.findIndex(timestamp => timestamp !== null && timestamp >= cutoff);
             if (first < 0 || first > last) return false;
+            chartPresetActive = true;
             chartViewport.start = first;
             chartViewport.size = last - first + 1;
             chartViewport.pinnedToLatest = last === series.data.length - 1;
@@ -1635,12 +1727,16 @@
         async function selectQuickRange(key) {
             const preset = CHART_PRESETS[key];
             if (!preset) return;
+            const selection = ++chartSelectionVersion;
+            chartManualNavigation = false;
             chartDetailMode = key;
             if (preset.mode === 'archive') {
                 try { await refreshArchiveChart(); } catch (e) { archiveStatus(`UNAVAILABLE — ${e.message}`); }
             }
+            if (selection !== chartSelectionVersion) return;
             const hasData = preset.mode === '24h' ? h3Data.length > 1 : preset.mode === 'archive' ? archiveData.length > 1 : w1Data.length > 1;
             if (chartMode !== preset.mode || !hasData) await switchChartMode(preset.mode);
+            if (selection !== chartSelectionVersion) return;
             if (!applyRelativeChartRange(key)) {
                 updateQuickRangeButtons(null);
                 setChartNavStatus('NO DATA IN THE REQUESTED PERIOD · USE HIST TO VIEW AVAILABLE HISTORY', true);
@@ -1656,6 +1752,7 @@
                 setChartNavStatus('Choose an end time later than the start time.', true);
                 return;
             }
+            chartSelectionVersion++; chartPresetActive = false; chartManualNavigation = true;
             chartDetailMode = null;
             try { await refreshArchiveChart(); }
             catch (_) { setChartNavStatus('Historical data is temporarily unavailable.', true); return; }
@@ -1776,8 +1873,6 @@
             document.getElementById('obSpread').textContent = `${(bestAsk - bestBid).toFixed(4)} (2.0 pips)`;
             document.getElementById('obTotalBid').textContent = `BID VOL: ${cumBid.toFixed(1)}M`;
             document.getElementById('obTotalAsk').textContent = `ASK VOL: ${cumAsk.toFixed(1)}M`;
-            document.getElementById('kpiBid').textContent = bestBid.toFixed(4);
-            document.getElementById('kpiAsk').textContent = bestAsk.toFixed(4);
             document.getElementById('kpiSpread').textContent = (bestAsk - bestBid).toFixed(4);
         }
 
@@ -1906,27 +2001,18 @@
             const rangeEl = document.getElementById('chartRangeStats');
             if (!el) return;
             const active = getActiveChartSeries();
-            const periodLabel = chartDetailMode && CHART_PRESETS[chartDetailMode] ? chartDetailMode.toUpperCase() : active.label;
-            const startIndex = Math.max(0, Number(chartViewport.start) || 0);
-            const endIndex = Math.min(active.data.length, startIndex + (chartViewport.size || active.data.length));
-            const series = active.data.slice(startIndex, endIndex);
-            if (series.length < 2) {
+            const periodLabel = 'VIEW';
+            const result = getVisibleRangeChange(active, chartViewport, getViewportSize(active.data.length), displayedPrice, Date.now());
+            if (!result) {
                 el.textContent = '';
                 if (rangeEl) rangeEl.textContent = '';
                 return;
             }
-            const start = series[0];
-            const end = series[series.length - 1];
-            const diff = end - start;
-            const pct = start > 0 ? (diff / start) * 100 : 0;
-            const sign = diff >= 0 ? '+' : '';
-            el.textContent = `${periodLabel}: ${sign}${diff.toFixed(4)} (${sign}${pct.toFixed(2)}%)`;
-            el.className = `font-bold ${diff >= 0 ? 'text-bbg-green' : 'text-bbg-red'}`;
-
+            const sign = result.change >= 0 ? '+' : '';
+            el.textContent = `${periodLabel}: ${sign}${result.change.toFixed(4)} (${sign}${result.pct.toFixed(2)}%)`;
+            el.className = `font-bold ${result.change >= 0 ? 'text-bbg-green' : 'text-bbg-red'}`;
             if (rangeEl) {
-                let low = Infinity, high = -Infinity;
-                for (const value of series) { if (value < low) low = value; if (value > high) high = value; }
-                rangeEl.innerHTML = `${periodLabel} L: <span class="text-bbg-red font-bold">$${low.toFixed(4)}</span> | ${periodLabel} H: <span class="text-bbg-green font-bold">$${high.toFixed(4)}</span>`;
+                rangeEl.innerHTML = `${periodLabel} L: <span class="text-bbg-red font-bold">$${result.low.toFixed(4)}</span> | ${periodLabel} H: <span class="text-bbg-green font-bold">$${result.high.toFixed(4)}</span>`;
             }
         }
 
@@ -1939,6 +2025,57 @@
             labels.push(label);
             data.push(value);
             while (labels.length > maxPoints) { labels.shift(); data.shift(); }
+        }
+
+        // The first and last visible points define the displayed range, even when scrolled back.
+        // A recent, right-pinned view may use the moving spot quote as its current endpoint.
+        function getVisibleRangeChange(series, viewport, size, livePrice, now) {
+            const data = series?.data || [];
+            const startIndex = Math.max(0, Math.min(data.length - 1, Math.floor(Number(viewport.start) || 0)));
+            const endIndex = Math.min(data.length - 1, startIndex + Math.max(1, Math.floor(size)) - 1);
+            if (data.length < 2 || endIndex <= startIndex) return null;
+            const start = data[startIndex], visibleEnd = data[endIndex];
+            if (!Number.isFinite(start) || start <= 0 || !Number.isFinite(visibleEnd) || visibleEnd <= 0) return null;
+            const endTime = series.times ? series.times[endIndex] : getChartTimestamp(series.labels?.[endIndex]);
+            const age = now - endTime;
+            const useLive = Boolean(viewport.pinnedToLatest && endIndex === data.length - 1
+                && Number.isFinite(endTime) && age >= 0 && age <= 15 * 60000
+                && Number.isFinite(livePrice) && livePrice > 0);
+            const end = useLive ? livePrice : visibleEnd;
+            const change = end - start;
+            let low = Infinity, high = -Infinity;
+            for (let i = startIndex; i <= endIndex; i++) {
+                const value = data[i];
+                if (Number.isFinite(value) && value > 0) { low = Math.min(low, value); high = Math.max(high, value); }
+            }
+            if (useLive) { low = Math.min(low, end); high = Math.max(high, end); }
+            return {start, end, change, pct:change / start * 100, low, high, startIndex, endIndex, useLive};
+        }
+
+        function updateVisibleRangeChange() {
+            const absolute = document.getElementById('changeAbs');
+            const percentage = document.getElementById('changePct');
+            const high = document.getElementById('kpiViewHigh');
+            const low = document.getElementById('kpiViewLow');
+            if (!absolute || !percentage) return;
+            const series = getActiveChartSeries();
+            const result = getVisibleRangeChange(series, chartViewport, getViewportSize(series.data.length), displayedPrice, Date.now());
+            if (high) high.textContent = result ? result.high.toFixed(4) : '—';
+            if (low) low.textContent = result ? result.low.toFixed(4) : '—';
+            if (!result) {
+                absolute.textContent = '—'; percentage.textContent = '—';
+                absolute.className = 'daily-change-abs text-bbg-muted';
+                percentage.className = 'daily-change-pct text-bbg-muted';
+                percentage.title = 'Waiting for at least two visible chart points';
+                return;
+            }
+            const sign = result.change >= 0 ? '+' : '';
+            const color = result.change >= 0 ? 'text-bbg-green' : 'text-bbg-red';
+            absolute.textContent = `${sign}${result.change.toFixed(4)}`;
+            absolute.className = `daily-change-abs ${color}`;
+            percentage.textContent = `(${sign}${result.pct.toFixed(3)}%)`;
+            percentage.className = `daily-change-pct ${color}`;
+            percentage.title = result.useLive ? 'Change from visible chart start to current quote' : 'Change from first to last visible chart point';
         }
 
         function getSessionRangePosition(price, low, high) {
@@ -1990,12 +2127,7 @@
                 }
             }
 
-            const chg = displayedPrice - BASE_PRICE;
-            const chgPct = BASE_PRICE > 0 ? (chg / BASE_PRICE) * 100 : 0;
-            const sign = chg >= 0 ? '+' : '';
-            document.getElementById('changeAbs').textContent = `${sign}${chg.toFixed(4)}`;
-            document.getElementById('changeAbs').className = `font-semibold ${chg >= 0 ? 'text-bbg-green' : 'text-bbg-red'}`;
-            document.getElementById('changePct').textContent = `(${sign}${chgPct.toFixed(3)}%)`;
+            updateVisibleRangeChange();
             document.getElementById('kpiHigh').textContent = sessionHigh.toFixed(4);
             document.getElementById('kpiLow').textContent = sessionLow.toFixed(4);
             updateSessionRange(displayedPrice, sessionLow, sessionHigh);
@@ -2019,11 +2151,18 @@
                 w1Data[w1Data.length - 1] = currentPrice;
                 renderActiveChart(chartViewport.pinnedToLatest);
             } else if (chartMode === 'archive' && chartViewport.pinnedToLatest && tickCount % 4 === 0) {
-                fxChart.draw();
+                if (chartDetailMode === '3h') {
+                    const y = fxChart.options.scales.y;
+                    if (tickCount % 60 === 0 || displayedPrice < y.min || displayedPrice > y.max) {
+                        updateChartNavigation(); fxChart.update('none');
+                    } else fxChart.draw();
+                    updateChartPeriodChange();
+                } else fxChart.draw();
             }
 
             renderOrderBook(displayedPrice);
             renderBasketTable(currentPrice, displayedPrice);
+            if (tickCount % 4 === 0) renderCrossQuotes();
 
         }
 
@@ -2402,7 +2541,7 @@
                 renderActiveChart(true);
             }
             const modePreset = mode === '1h' ? '1h' : mode === '24h' ? '24h' : mode === '7d' ? '7d' : null;
-            if (!modePreset || !applyRelativeChartRange(modePreset)) updateQuickRangeButtons(modePreset);
+            if (!modePreset || !applyRelativeChartRange(modePreset)) updateQuickRangeButtons(mode === 'archive' && chartDetailMode === '3h' && !archiveData.length ? '3h' : modePreset);
         }
 
         function switchChartStyle(style) {
@@ -2476,6 +2615,138 @@
             finally { clearTimeout(id); }
         }
 
+        // FX reference quotes are USD to the target currency; XAU uses USD per PAXG.
+        function crossQuote(usdNav, currency, referenceRate) {
+            if (!Number.isFinite(usdNav) || usdNav <= 0 || !Number.isFinite(referenceRate) || referenceRate <= 0) return null;
+            return currency === 'XAU' ? referenceRate / usdNav : usdNav * referenceRate;
+        }
+
+        function getCurrentCrossReference(currency) {
+            if (currency !== 'XAU') {
+                const latest = CROSS_HISTORY[currency]?.at(-1);
+                if (latest && latest.t <= Date.now() && Date.now() - latest.t <= 36 * 3600000) return { value:latest.v, label:'MKT', detail:'Latest available market rate' };
+                if (CROSS_FX[currency] > 0 && crossReferenceDate && Date.now() - Date.parse(`${crossReferenceDate}T00:00:00Z`) <= 72 * 3600000)
+                    return { value:CROSS_FX[currency], label:'REF', detail:`Reference rate ${crossReferenceDate}` };
+                return { value:null, label:'', detail:'Rate unavailable' };
+            }
+            const gold = BASKET_FACTORS.find(f => f.symbol === 'XAU/USD');
+            const value = gold && gold.source !== 'INIT' && gold.source !== 'SIM' && gold.price > 0 ? gold.price : null;
+            return {value, label:value ? 'PAXG' : '', detail:'PAXG price per troy ounce'};
+        }
+
+        function renderCrossQuotes() {
+            for (const currency of Object.keys(CROSS_SYMBOLS)) {
+                const card = document.querySelector(`[data-cross="${currency}"]`);
+                if (!card) continue;
+                const reference = getCurrentCrossReference(currency);
+                const value = crossQuote(displayedPrice, currency, reference.value);
+                const price = card.querySelector('[data-cross-price]');
+                const digits = currency === 'JPY' || currency === 'XAU' ? 2 : 4;
+                price.textContent = value === null ? '—' : value.toLocaleString('en-US', { minimumFractionDigits:digits, maximumFractionDigits:digits });
+                const source = card.querySelector('[data-cross-source]');
+                if (source) { source.textContent = reference.label ? `· ${reference.label}` : ''; source.title = reference.detail; }
+            }
+        }
+
+        function pairHistory(navTimes, navValues, navBreaks, rates, currency, now) {
+            const first = now - 86400000, points = [];
+            let rateIndex = 0, previousTime = null;
+            for (let i = 0; i < navTimes.length; i++) {
+                const time = navTimes[i];
+                if (time < first || time > now) continue;
+                while (rateIndex + 1 < rates.length && rates[rateIndex + 1].t <= time) rateIndex++;
+                const rate = rates[rateIndex];
+                if (!rate || rate.t > time || time - rate.t > (currency === 'XAU' ? 30 * 60000 : 36 * 3600000)) continue;
+                const value = crossQuote(navValues[i], currency, rate.v);
+                if (value === null) continue;
+                if (previousTime !== null && time - previousTime < 60000 && !navBreaks[i]) continue;
+                points.push({ t:time, v:value, breakBefore:Boolean(navBreaks[i]) || (previousTime !== null && time - previousTime > 30 * 60000) });
+                previousTime = time;
+            }
+            return points;
+        }
+
+        function sparkPath(points, now) {
+            if (points.length < 2) return '';
+            const values = points.map(p => p.v), low = Math.min(...values), high = Math.max(...values);
+            const range = high - low || Math.max(Math.abs(high) * 0.001, 1e-12);
+            return points.map((p, i) => {
+                const x = Math.max(1, Math.min(75, 1 + 74 * (p.t - (now - 86400000)) / 86400000));
+                const y = 27 - 24 * ((p.v - low) / range);
+                return `${i === 0 || p.breakBefore ? 'M' : 'L'}${x.toFixed(2)} ${y.toFixed(2)}`;
+            }).join(' ');
+        }
+
+        function renderCrossCharts() {
+            const now = Date.now();
+            for (const currency of Object.keys(CROSS_SYMBOLS)) {
+                const card = document.querySelector(`[data-cross="${currency}"]`);
+                if (!card) continue;
+                const points = pairHistory(archiveTimes, archiveData, archiveBreaks, CROSS_HISTORY[currency], currency, now);
+                const svg = card.querySelector('svg'), path = svg.querySelector('path');
+                const candidate = sparkPath(points, now);
+                const drawing = candidate.includes('L') ? candidate : '';
+                path.setAttribute('d', drawing);
+                svg.querySelector('text').style.display = drawing ? 'none' : '';
+                const change = card.querySelector('[data-cross-change]');
+                const pairLabel = currency === 'XAU' ? 'XAU/LTN' : `LTN/${currency}`;
+                const first = points[0], last = points[points.length - 1];
+                if (!first || !last || first.t > now - 23 * 3600000 || last.t < now - 30 * 60000 || first.v <= 0) {
+                    change.textContent = '—'; change.className = 'cross-change';
+                    svg.setAttribute('aria-label', `${pairLabel} one-day history ${points.length >= 2 ? 'partial' : 'unavailable'}`);
+                } else {
+                    const pct = (last.v / first.v - 1) * 100;
+                    change.textContent = `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
+                    change.className = `cross-change ${pct >= 0 ? 'up' : 'down'}`;
+                    svg.setAttribute('aria-label', `${pairLabel} one-day history`);
+                }
+            }
+        }
+
+        async function fetchCrossHistory(symbol, currency) {
+            const target = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=5d&interval=5m`;
+            for (const url of buildProxyUrls(target)) {
+                try {
+                    const res = await fetchWithTimeout(url, 5000);
+                    if (!res.ok) continue;
+                    let result = await res.json();
+                    if (typeof result?.contents === 'string') result = JSON.parse(result.contents);
+                    const chart = result?.chart?.result?.[0];
+                    const times = chart?.timestamp || [], closes = chart?.indicators?.quote?.[0]?.close || [];
+                    const points = [];
+                    for (let i = 0; i < times.length; i++) {
+                        const price = closes[i];
+                        if (Number.isFinite(price) && price > 0 && Number.isFinite(times[i]))
+                            points.push({ t:times[i] * 1000, v:currency === 'EUR' || currency === 'GBP' ? 1 / price : price });
+                    }
+                    if (points.length) return points.sort((a,b) => a.t - b.t);
+                } catch (_) {}
+            }
+            return [];
+        }
+
+        async function loadCrossHistory() {
+            await Promise.allSettled(Object.keys(CROSS_SYMBOLS).map(async code => {
+                const points = await fetchCrossHistory(CROSS_SYMBOLS[code], code);
+                if (points.length) CROSS_HISTORY[code] = points;
+                renderCrossQuotes();
+                renderCrossCharts();
+            }));
+        }
+
+        async function refreshCrossReferenceRates() {
+            const target = 'https://api.frankfurter.app/latest?from=USD&to=EUR,JPY,GBP';
+            for (const url of [target, ...buildProxyUrls(target)]) {
+                try {
+                    const response = await fetchWithTimeout(url, 4000);
+                    if (!response.ok) continue;
+                    let data = await response.json();
+                    if (typeof data?.contents === 'string') data = JSON.parse(data.contents);
+                    if (updateCrossReferenceRates(data)) { renderCrossQuotes(); return; }
+                } catch (_) {}
+            }
+        }
+
         async function fetchLiveMarketData() {
             const apiDot = document.getElementById('apiStatusDot');
             const apiText = document.getElementById('apiStatusText');
@@ -2485,11 +2756,12 @@
             let xauLoaded = false;
 
             try {
-                const fxRes = await fetchWithTimeout('https://api.frankfurter.app/latest?from=USD&to=EUR,CHF', 4000);
+                const fxRes = await fetchWithTimeout('https://api.frankfurter.app/latest?from=USD&to=EUR,CHF,JPY,GBP', 4000);
                 if (fxRes.ok) {
                     const fxJson = await fxRes.json();
                     if (fxJson?.rates?.EUR > 0) FX_RATES.EURUSD = 1 / fxJson.rates.EUR;
                     if (fxJson?.rates?.CHF > 0) FX_RATES.USDCHF = fxJson.rates.CHF;
+                    updateCrossReferenceRates(fxJson);
                 }
             } catch (e) {}
 
@@ -2927,9 +3199,15 @@
         // Start on recorded snapshots; historical points are never fabricated to fill an empty range.
         switchChartMode('archive');
         if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+        renderCrossQuotes();
         const firstMarketPoll = fetchLiveMarketData();
+        firstMarketPoll.then(() => renderCrossQuotes());
+        refreshCrossReferenceRates();
+        loadCrossHistory();
+        setInterval(refreshCrossReferenceRates, 300000);
+        setInterval(loadCrossHistory, 300000);
         seedSuppliedHistory().then(() => refreshArchiveChart()).then(() => syncWorkerHistory(true)).then(async () => {
-            if (chartMode === 'archive') selectQuickRange('24h');
+            if (!chartManualNavigation) await selectQuickRange(chartDetailMode || '3h');
             await firstMarketPoll;
             await loadLast1WeekChart();
         }).catch(e => archiveStatus(`UNAVAILABLE — ${e.message}`));
