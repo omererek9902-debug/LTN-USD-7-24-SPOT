@@ -466,7 +466,7 @@
 
                 <details class="data-info">
                     <summary>Chart data &amp; archive</summary>
-                    <p>Earlier history includes simulated and estimated values. Recorded Worker observations are used where available; gaps without data remain visible. Chart views may show interpolated points between nearby observations. Chart times use your local time. The basket is calculated from the latest available component prices; some markets and exchange rates may be delayed. Order-book depth is simulated.</p>
+                    <p>Earlier history includes simulated and estimated values. Recorded Worker observations are used where available; gaps without data remain visible. Chart views may show interpolated points between nearby observations. The developing 3-hour candle starts at the latest Worker snapshot and follows browser-observed quotes until the next snapshot; its observed high and low cover only the time this page was open. Chart times use your local time. The basket is calculated from the latest available component prices; some markets and exchange rates may be delayed. Order-book depth is simulated.</p>
                     <div class="data-tools">
                         <button type="button" class="bbg-btn" onclick="document.getElementById('historyImport').click()">IMPORT HISTORY</button>
                         <input id="historyImport" type="file" accept=".json,.csv,application/json,text/csv" hidden onchange="importHistoryFile(this)">
@@ -969,6 +969,7 @@
         const archiveAdjustments = [];
         let chartDetailMode = '3h';
         let chartRenderedSeries = null;
+        let liveCandleState = null;
         let chartPresetActive = false;
         let chartSelectionVersion = 0;
         let chartManualNavigation = false;
@@ -1356,6 +1357,30 @@
         chartGradient.addColorStop(0, 'rgba(255, 153, 0, 0.28)');
         chartGradient.addColorStop(1, 'rgba(255, 153, 0, 0.0)');
 
+        // The in-progress candle is display-only. The opening point is the last Worker
+        // snapshot; subsequent prices are observed in this browser, never archived here.
+        function nextLiveCandleState(previous, snapshotTime, open, price) {
+            if (![snapshotTime, open, price].every(Number.isFinite) || open <= 0 || price <= 0) return null;
+            if (!previous || previous.snapshotTime !== snapshotTime) {
+                return {snapshotTime, open, high:Math.max(open, price), low:Math.min(open, price), close:price};
+            }
+            return {snapshotTime, open:previous.open, high:Math.max(previous.high, price), low:Math.min(previous.low, price), close:price};
+        }
+
+        function refreshLiveCandleState(now, price) {
+            const i = archiveTimes.length - 1;
+            if (i < 0 || archiveSources[i] !== 'worker' || now < archiveTimes[i] || now - archiveTimes[i] > 15 * 60000) {
+                liveCandleState = null;
+                return;
+            }
+            liveCandleState = nextLiveCandleState(liveCandleState, archiveTimes[i], archiveData[i], price);
+        }
+
+        function getLiveCandleForView() {
+            return chartMode === 'archive' && chartDetailMode === '3h' && chartStyle === 'candles'
+                && chartViewport.pinnedToLatest ? liveCandleState : null;
+        }
+
         const liveMarkerPlugin = {
             id: 'liveMarker',
             afterDatasetsDraw(chart) {
@@ -1375,6 +1400,23 @@
                 const context = chart.ctx;
                 context.save();
                 context.beginPath(); context.rect(area.left, area.top, area.width, area.height); context.clip();
+                if (shortView && chartStyle === 'candles') {
+                    const candle = getLiveCandleForView();
+                    if (candle && candle.snapshotTime === archiveTimes[i]) {
+                        const barWidth = Math.max(3, Math.min(10, area.width * 5 / 180 * 0.62));
+                        const center = Math.max(area.left + barWidth / 2, Math.min(x, area.right - barWidth / 2 - 1));
+                        const yOpen = chart.scales.y.getPixelForValue(candle.open);
+                        const yClose = chart.scales.y.getPixelForValue(candle.close);
+                        const yHigh = chart.scales.y.getPixelForValue(candle.high);
+                        const yLow = chart.scales.y.getPixelForValue(candle.low);
+                        const color = candle.close >= candle.open ? '#00d26a' : '#ff3b30';
+                        context.strokeStyle = color; context.fillStyle = color; context.lineWidth = 1.2;
+                        context.beginPath(); context.moveTo(center, yHigh); context.lineTo(center, yLow); context.stroke();
+                        context.fillRect(center - barWidth / 2, Math.min(yOpen, yClose), barWidth, Math.max(1.5, Math.abs(yClose - yOpen)));
+                    }
+                    context.restore();
+                    return;
+                }
                 if (shortView && Number.isFinite(recordedX) && Number.isFinite(recordedY)) {
                     context.setLineDash([3, 3]); context.strokeStyle = 'rgba(255,176,0,0.65)'; context.lineWidth = 1;
                     context.beginPath(); context.moveTo(recordedX, recordedY); context.lineTo(x, y); context.stroke();
@@ -1541,9 +1583,9 @@
             if (!visible.length) return;
             let low = Infinity, high = -Infinity;
             for (const value of visible) { if (value < low) low = value; if (value > high) high = value; }
-            const recent = getVisibleRangeChange(series, chartViewport, size, displayedPrice, Date.now());
+            const recent = getVisibleRangeChange(series, chartViewport, size, displayedPrice, Date.now(), getLiveCandleForView());
             if (chartMode === 'archive' && chartDetailMode === '3h' && recent?.useLive) {
-                low = Math.min(low, recent.end); high = Math.max(high, recent.end);
+                low = Math.min(low, recent.low); high = Math.max(high, recent.high);
             }
             const midpoint = (low + high) / 2;
             // A tight, symmetric buffer keeps the price action legible without clipping candle wicks.
@@ -2002,7 +2044,7 @@
             if (!el) return;
             const active = getActiveChartSeries();
             const periodLabel = 'VIEW';
-            const result = getVisibleRangeChange(active, chartViewport, getViewportSize(active.data.length), displayedPrice, Date.now());
+            const result = getVisibleRangeChange(active, chartViewport, getViewportSize(active.data.length), displayedPrice, Date.now(), getLiveCandleForView());
             if (!result) {
                 el.textContent = '';
                 if (rangeEl) rangeEl.textContent = '';
@@ -2029,7 +2071,7 @@
 
         // The first and last visible points define the displayed range, even when scrolled back.
         // A recent, right-pinned view may use the moving spot quote as its current endpoint.
-        function getVisibleRangeChange(series, viewport, size, livePrice, now) {
+        function getVisibleRangeChange(series, viewport, size, livePrice, now, liveCandle = null) {
             const data = series?.data || [];
             const startIndex = Math.max(0, Math.min(data.length - 1, Math.floor(Number(viewport.start) || 0)));
             const endIndex = Math.min(data.length - 1, startIndex + Math.max(1, Math.floor(size)) - 1);
@@ -2048,7 +2090,12 @@
                 const value = data[i];
                 if (Number.isFinite(value) && value > 0) { low = Math.min(low, value); high = Math.max(high, value); }
             }
-            if (useLive) { low = Math.min(low, end); high = Math.max(high, end); }
+            if (useLive) {
+                low = Math.min(low, end); high = Math.max(high, end);
+                if (liveCandle?.snapshotTime === endTime && Number.isFinite(liveCandle.low) && Number.isFinite(liveCandle.high)) {
+                    low = Math.min(low, liveCandle.low); high = Math.max(high, liveCandle.high);
+                }
+            }
             return {start, end, change, pct:change / start * 100, low, high, startIndex, endIndex, useLive};
         }
 
@@ -2059,7 +2106,7 @@
             const low = document.getElementById('kpiViewLow');
             if (!absolute || !percentage) return;
             const series = getActiveChartSeries();
-            const result = getVisibleRangeChange(series, chartViewport, getViewportSize(series.data.length), displayedPrice, Date.now());
+            const result = getVisibleRangeChange(series, chartViewport, getViewportSize(series.data.length), displayedPrice, Date.now(), getLiveCandleForView());
             if (high) high.textContent = result ? result.high.toFixed(4) : '—';
             if (low) low.textContent = result ? result.low.toFixed(4) : '—';
             if (!result) {
@@ -2108,6 +2155,7 @@
             displayDrift = nextDisplayDrift(displayDrift, Math.random());
             currentPrice = computeTotalNav();
             displayedPrice = currentPrice * (1 + displayDrift);
+            refreshLiveCandleState(Date.now(), displayedPrice);
             tickCount++;
             if (displayedPrice > sessionHigh) sessionHigh = displayedPrice;
             if (displayedPrice < sessionLow) sessionLow = displayedPrice;
@@ -2150,13 +2198,16 @@
             } else if ((chartMode === '7d' || chartMode === '1w') && w1Data.length > 0) {
                 w1Data[w1Data.length - 1] = currentPrice;
                 renderActiveChart(chartViewport.pinnedToLatest);
-            } else if (chartMode === 'archive' && chartViewport.pinnedToLatest && tickCount % 4 === 0) {
+            } else if (chartMode === 'archive' && chartViewport.pinnedToLatest && (tickCount % 4 === 0 || (chartDetailMode === '3h' && chartStyle === 'candles'))) {
                 if (chartDetailMode === '3h') {
                     const y = fxChart.options.scales.y;
-                    if (tickCount % 60 === 0 || displayedPrice < y.min || displayedPrice > y.max) {
+                    const liveCandle = getLiveCandleForView();
+                    const liveLow = liveCandle ? liveCandle.low : displayedPrice;
+                    const liveHigh = liveCandle ? liveCandle.high : displayedPrice;
+                    if (tickCount % 60 === 0 || liveLow < y.min || liveHigh > y.max) {
                         updateChartNavigation(); fxChart.update('none');
                     } else fxChart.draw();
-                    updateChartPeriodChange();
+                    if (tickCount % 4 === 0) updateChartPeriodChange();
                 } else fxChart.draw();
             }
 
