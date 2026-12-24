@@ -895,12 +895,38 @@
             { symbol: 'LUNR',    name: 'Intuitive Machines',  units: 0.026,      ccy: 'USD', price: 9.37,     prevPrice: 9.37,     liveAnchor: 9.37,     cgId: null,       yahoo: 'LUNR',    source: 'INIT', live: false, lastUpdated: 0, beta: 1.30 }
         ];
 
+        const REBALANCE_VERSION = 'ltn-basket-v2';
+        const REBALANCE_SYMBOLS = {BTC:'BTC/USD', NVDA:'NVDA', ASML:'ASML', OERL:'OERL', LUNR:'LUNR'};
+        let activeBasketVersion = null, activeBasketConfig = null, xauCrossReference = null;
+        function basketFactorsForConfig(basket) {
+            if (basket?.version !== REBALANCE_VERSION || !Number.isFinite(basket.effectiveAt) ||
+                !Array.isArray(basket.items) || basket.items.length !== 5) return null;
+            const expected = {BTC:['USD',0.2963], NVDA:['USD',0.2885], ASML:['USD',0.1513], OERL:['CHF',0.1345], LUNR:['USD',0.1294]};
+            const result = [];
+            for (const [symbol,[ccy,weight]] of Object.entries(expected)) {
+                const matches = basket.items.filter(item => item.symbol === symbol);
+                if (matches.length !== 1) return null;
+                const item=matches[0], original=BASKET_FACTORS.find(f=>f.symbol===REBALANCE_SYMBOLS[symbol]);
+                if (!original || item.ccy!==ccy || !Number.isFinite(item.units) || item.units<=0 || !Number.isFinite(item.weight) || Math.abs(item.weight-weight)>1e-10) return null;
+                result.push({...original,units:item.units,ccy});
+            }
+            return result;
+        }
+        function acceptBasketConfig(basket, factors) {
+            BASKET_FACTORS.splice(0,BASKET_FACTORS.length,...factors);
+            activeBasketVersion=basket.version;activeBasketConfig=basket;
+        }
         let hasBackupSnapshot = false;
         function loadBackupSnapshot() {
             try {
                 const raw = localStorage.getItem(CACHE_STORAGE_KEY);
                 if (!raw) return;
                 const snap = JSON.parse(raw);
+                if (snap.basket) {
+                    const factors=basketFactorsForConfig(snap.basket);
+                    if (factors) acceptBasketConfig(snap.basket,factors);
+                }
+                if (Number.isFinite(snap.xauCross?.price) && snap.xauCross.price>0) xauCrossReference=snap.xauCross;
                 if (snap.fx) {
                     if (typeof snap.fx.EURUSD === 'number' && snap.fx.EURUSD > 0) FX_RATES.EURUSD = snap.fx.EURUSD;
                     if (typeof snap.fx.USDCHF === 'number' && snap.fx.USDCHF > 0) FX_RATES.USDCHF = snap.fx.USDCHF;
@@ -934,6 +960,8 @@
                 localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify({
                     fx: { EURUSD: FX_RATES.EURUSD, USDCHF: FX_RATES.USDCHF },
                     factors,
+                    basket:activeBasketConfig,
+                    xauCross:xauCrossReference,
                     savedAt: Date.now()
                 }));
             } catch (e) {}
@@ -2173,7 +2201,7 @@
                     <tr class="hover:bg-bbg-surface/60 transition-colors">
                         <td class="px-2.5 py-1.5 font-bold text-bbg-cyan">${f.symbol}</td>
                         <td class="px-2.5 py-1.5 text-gray-300">${f.name}</td>
-                        <td class="px-2.5 py-1.5 text-right text-gray-300">${f.units}</td>
+                        <td class="px-2.5 py-1.5 text-right text-gray-300">${Number(f.units.toPrecision(6)).toString()}</td>
                         <td class="px-2.5 py-1.5 text-right text-bbg-amber">${weightPct.toFixed(2)}%</td>
                         <td class="px-2.5 py-1.5 text-right ${isUp ? 'text-bbg-green' : 'text-bbg-red'}">${formatFactorPrice(f.price, f.ccy)}</td>
                         <td class="px-2.5 py-1.5 text-right text-white font-semibold">$${usdVal.toFixed(4)}</td>
@@ -2467,6 +2495,14 @@
                 }
             } catch (e) {}
 
+            if (activeBasketVersion) {
+                // Never reconstruct older NAVs using the new basket weights.
+                w1Labels.length=0;w1Data.length=0;
+                for (const pt of cfHistory) {w1Labels.push(formatChartTime(pt.t,true));w1Data.push(pt.v);}
+                w1Loaded=w1Data.length>0;
+                if (chartMode==='7d'||chartMode==='1w') renderActiveChart(true);
+                return;
+            }
             const SIX_DAYS_MS = 6 * 24 * 60 * 60 * 1000;
             const hasFullWeekCloudflare = cfHistory.length >= 2 && (cfHistory[cfHistory.length - 1].t - cfHistory[0].t) >= SIX_DAYS_MS;
 
@@ -2553,6 +2589,7 @@
                     fetchWithTimeout('https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=1h&limit=168', 5000),
                     ...eqFactors.map(f => fetchEquityHourly(f))
                 ]);
+                if (activeBasketVersion) return loadLast1WeekChart();
                 if (btcRes.ok && paxgRes.ok) {
                     const btcK = await btcRes.json();
                     const paxgK = await paxgRes.json();
@@ -2614,6 +2651,15 @@
         async function loadLast24HoursChart() {
             const currentNav = computeTotalNav();
             h3Loaded = false;
+            if (activeBasketVersion) {
+                // Use recorded observations; do not rewrite earlier history from current constituents.
+                h3Labels.length=0;h3Data.length=0;
+                const cutoff=Date.now()-86400000;
+                for(let i=0;i<archiveTimes.length;i++)if(archiveTimes[i]>=cutoff){h3Labels.push(formatChartTime(archiveTimes[i],true));h3Data.push(archiveData[i]);}
+                h3Loaded=h3Data.length>0;
+                if(chartMode==='24h'||chartMode==='3h')renderActiveChart(true);
+                return;
+            }
             const btc = BASKET_FACTORS.find(f => f.cgId === 'bitcoin' || f.symbol === 'BTC/USD');
             const xau = BASKET_FACTORS.find(f => f.cgId === 'pax-gold' || f.symbol === 'XAU/USD');
             const eqFactors = BASKET_FACTORS.filter(f => f.yahoo);
@@ -2684,6 +2730,7 @@
                     ),
                     fetchYahoo1m('OERL.SW')
                 ]);
+                if (activeBasketVersion) return loadLast24HoursChart();
 
                 const anchorPts = btcPts || paxgPts || [];
                 if (anchorPts.length > 0) {
@@ -2905,7 +2952,7 @@
                     return { value:CROSS_FX[currency], label:'REF', detail:`Reference rate ${crossReferenceDate}` };
                 return { value:null, label:'', detail:'Rate unavailable' };
             }
-            const gold = BASKET_FACTORS.find(f => f.symbol === 'XAU/USD');
+            const gold = xauCrossReference || BASKET_FACTORS.find(f => f.symbol === 'XAU/USD');
             const value = gold && gold.source !== 'INIT' && gold.source !== 'SIM' && gold.price > 0 ? gold.price : null;
             return {value, label:value ? 'PAXG' : '', detail:'PAXG price per troy ounce'};
         }
@@ -3037,13 +3084,23 @@
         }
         function applyWorkerQuote(result, receivedAt) {
             const map = {'BTC/USD':'BTC', 'XAU/USD':'XAU', NVDA:'NVDA', ASML:'ASML', OERL:'OERL', LUNR:'LUNR'};
-            if (!result || !Number.isFinite(result.nav) || result.nav <= 0 || !result.usedPrices ||
-                !Number.isFinite(result.fx?.usdchf) || result.fx.usdchf <= 0 ||
-                BASKET_FACTORS.some(f => !Number.isFinite(result.usedPrices[map[f.symbol]]) || result.usedPrices[map[f.symbol]] <= 0)) return false;
-            const expected = BASKET_FACTORS.reduce((sum,f) => sum + result.usedPrices[map[f.symbol]] * f.units / (f.ccy === 'CHF' ? result.fx.usdchf : 1), 0);
+            if (!result || !Number.isFinite(receivedAt) || receivedAt < lastWorkerQuoteAt || !Number.isFinite(result.nav) || result.nav <= 0 || !result.usedPrices ||
+                !Number.isFinite(result.fx?.usdchf) || result.fx.usdchf <= 0) return false;
+            const candidate=result.basket ? basketFactorsForConfig(result.basket) : (activeBasketVersion ? null : BASKET_FACTORS);
+            if (!candidate || (result.basket && receivedAt < result.basket.effectiveAt) ||
+                candidate.some(f => !Number.isFinite(result.usedPrices[map[f.symbol]]) || result.usedPrices[map[f.symbol]] <= 0)) return false;
+            if (activeBasketConfig && result.basket && result.basket.items.some(item=>{
+                const previous=activeBasketConfig.items.find(old=>old.symbol===item.symbol);
+                return !previous || previous.units!==item.units;
+            })) return false;
+            const expected = candidate.reduce((sum,f) => sum + result.usedPrices[map[f.symbol]] * f.units / (f.ccy === 'CHF' ? result.fx.usdchf : 1), 0);
             if (Math.abs(expected - result.nav) > 0.000002) return false;
+            if (result.basket) acceptBasketConfig(result.basket,candidate);
             FX_RATES.USDCHF = result.fx.usdchf;
             if (Number.isFinite(result.fx.eurusd) && result.fx.eurusd > 0) FX_RATES.EURUSD = result.fx.eurusd;
+            if (Number.isFinite(result.usedPrices.XAU) && result.usedPrices.XAU>0) {
+                xauCrossReference={price:result.usedPrices.XAU,source:result.sources?.XAU || 'LAST',lastUpdated:receivedAt};
+            }
             const names = {okx:'OKX',coinbase:'COINBASE',yahoo:'YAHOO',coingecko:'COINGECKO',finnhub:'FINNHUB',
                 binance_fapi:'PERP BN',binance_perp:'PERP BN',hyperliquid_perp:'PERP HL',okx_perp:'PERP OKX',kucoin_perp:'PERP KC',bingx_perp:'PERP BINGX'};
             let liveCount = 0;
