@@ -99,6 +99,8 @@ h2 span{color:var(--mute);font:11px var(--mono);letter-spacing:0}
 .cross{grid-template-columns:26% 26% 28% 20%;height:42px;gap:0;border-bottom:1px solid #1b222a}
 .cross:last-child{border:0}
 .cross svg{width:100%;height:28px;color:#8290a5;stroke-width:1.4}
+[data-cross-source]{display:block;font:9px/12px var(--mono);color:#acb9cb;white-space:nowrap}
+[data-cross-source]:empty{display:none}
 .cross b{font-family:var(--sans);font-weight:550}
 .cross-change{font-size:12px;color:var(--mute)}
 .marketTable{width:100%;border-collapse:collapse;font:13px var(--mono);white-space:nowrap;text-align:right}
@@ -282,19 +284,29 @@ footer{font-size:10px}
 <script>'use strict';
         const CROSS_SEED_DATE = '2026-12-22';
         const CROSS_SEED_RATES = { EUR: 0.93545, JPY: 161.68, GBP: 0.78212 };
-        const CROSS_FX = { EUR: null, JPY: null, GBP: null };
-        let crossReferenceDate = '';
-        function updateCrossReferenceRates(data) {
-            const t = Date.parse(`${data?.date || ''}T00:00:00Z`), age = Date.now() - t;
-            if (!Number.isFinite(t) || age < 0 || age > 72 * 3600000 || (crossReferenceDate && data.date < crossReferenceDate)) return false;
-            let applied = false;
-            for (const code of ['EUR','JPY','GBP']) if (Number.isFinite(data?.rates?.[code]) && data.rates[code] > 0) {
-                CROSS_FX[code] = data.rates[code]; applied = true;
-            }
-            if (applied) crossReferenceDate = data.date;
-            return applied;
+        const fxCodes = ['EUR','JPY','GBP'];
+        const fxLast = {};
+        const fxClock = new Intl.DateTimeFormat('en-US', {timeZone:'America/New_York',weekday:'short',hour:'2-digit',hourCycle:'h23'});
+        function fxWeekend(t) {
+            const parts = fxClock.formatToParts(t);
+            const day = parts.find(p=>p.type==='weekday').value;
+            const hour = Number(parts.find(p=>p.type==='hour').value);
+            return day==='Sat' || (day==='Fri' && hour>=17) || (day==='Sun' && hour<17);
         }
-        updateCrossReferenceRates({date:CROSS_SEED_DATE, rates:CROSS_SEED_RATES});
+        function rememberFx(code, point, persist=true) {
+            if (!fxCodes.includes(code) || !Number.isSafeInteger(point?.t) || point.t>Date.now() ||
+                point.t<Date.now()-96*3600000 || !Number.isFinite(point.v) || point.v<=0) return;
+            const old=fxLast[code];
+            if (old && (old.t>point.t || (old.t===point.t && !old.ref && point.ref))) return;
+            const entry={t:point.t,v:point.v,ref:point.ref===true};
+            fxLast[code]=entry;
+            if (persist) save('fx.v1.'+code, entry);
+        }
+        function updateCrossReferenceRates(data, persist=true) {
+            const t=Date.parse((data?.date || '')+'T00:00:00Z');
+            for (const code of fxCodes) rememberFx(code,{t,v:data?.rates?.[code],ref:true},persist);
+        }
+        updateCrossReferenceRates({date:CROSS_SEED_DATE,rates:CROSS_SEED_RATES},false);
         const CROSS_HISTORY = { EUR: [], JPY: [], GBP: [], XAU: [] };
         const CROSS_SYMBOLS = { EUR:'EURUSD=X', JPY:'JPY=X', GBP:'GBPUSD=X', XAU:'PAXG-USD' };
         function buildArchiveChartPoints(stored) {
@@ -341,10 +353,13 @@ footer{font-size:10px}
 
         function getCurrentCrossReference(currency) {
             if (currency !== 'XAU') {
-                const latest = CROSS_HISTORY[currency]?.at(-1);
-                if (latest && latest.t <= Date.now() && Date.now() - latest.t <= 36 * 3600000) return { value:latest.v, label:'MKT', detail:'Latest available market rate' };
-                if (CROSS_FX[currency] > 0 && crossReferenceDate && Date.now() - Date.parse(`${crossReferenceDate}T00:00:00Z`) <= 72 * 3600000)
-                    return { value:CROSS_FX[currency], label:'REF', detail:`Reference rate ${crossReferenceDate}` };
+                const now=Date.now(), rate=fxLast[currency], closed=fxWeekend(now);
+                const age=now-rate?.t;
+                if (age>=0 && age<=(closed ? 96 : rate?.ref ? 72 : 36)*3600000) {
+                    const label=closed ? 'FX CLOSED' : rate.ref ? 'FX REF' : age>30*60000 ? 'FX LAST' : '';
+                    const detail=(rate.ref ? 'Reference date ' : 'Last FX quote ')+new Date(rate.t).toISOString().slice(0,rate.ref?10:16).replace('T',' ')+(rate.ref?'':' UTC');
+                    return {value:rate.v,label,detail};
+                }
                 return { value:null, label:'', detail:'Rate unavailable' };
             }
             const gold = xauCrossReference || BASKET_FACTORS.find(f => f.symbol === 'XAU/USD');
@@ -362,19 +377,19 @@ footer{font-size:10px}
                 const digits = currency === 'JPY' || currency === 'XAU' ? 2 : 4;
                 price.textContent = value === null ? '—' : value.toLocaleString('en-US', { minimumFractionDigits:digits, maximumFractionDigits:digits });
                 const source = card.querySelector('[data-cross-source]');
-                if (source) { source.textContent = reference.label ? `· ${reference.label}` : ''; source.title = reference.detail; }
+                if (source) { source.textContent = reference.label || ''; source.title = reference.detail; }
             }
         }
 
         function pairHistory(navTimes, navValues, navBreaks, rates, currency, now) {
-            const first = now - 86400000, points = [];
+            const first = now - 86400000, points = [], maxAge = currency === "XAU" ? 30*60000 : (fxWeekend(now)?96:36)*3600000;
             let rateIndex = 0, previousTime = null;
             for (let i = 0; i < navTimes.length; i++) {
                 const time = navTimes[i];
                 if (time < first || time > now) continue;
                 while (rateIndex + 1 < rates.length && rates[rateIndex + 1].t <= time) rateIndex++;
                 const rate = rates[rateIndex];
-                if (!rate || rate.t > time || time - rate.t > (currency === 'XAU' ? 30 * 60000 : 36 * 3600000)) continue;
+                if (!rate || rate.t > time || time - rate.t > maxAge) continue;
                 const value = crossQuote(navValues[i], currency, rate.v);
                 if (value === null) continue;
                 if (previousTime !== null && time - previousTime < 60000 && !navBreaks[i]) continue;
@@ -709,19 +724,28 @@ function drawBasket(){
 }
 function initCrosses(){
  for(const c of Object.keys(CROSS_SYMBOLS)){
- const row=document.createElement('div');row.className='cross';row.dataset.cross=c;row.innerHTML='<b>'+(c==='XAU'?'XAU/LTN':'LTN/'+c)+'</b><svg viewBox="0 0 76 32" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke"/><text x="33" y="20" stroke="none" fill="currentColor">—</text></svg><span data-cross-price>—</span><span data-cross-change>—</span>';
+ const row=document.createElement('div');row.className='cross';row.dataset.cross=c;row.innerHTML='<b>'+(c==='XAU'?'XAU/LTN':'LTN/'+c)+'</b><svg viewBox="0 0 76 32" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke"/><text x="33" y="20" stroke="none" fill="currentColor">—</text></svg><span><span data-cross-price>—</span>'+(c==='XAU'?'':'<small data-cross-source></small>')+'</span><span data-cross-change>—</span>';
  $('crossRows').append(row);
  }
 }
 const base='https://crimson-lab-24.omererek9902.workers.dev';
 async function jsonAt(url){const r=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(22000)});if(!r.ok)throw Error('Unavailable');return r.json()}
 const feed=(_id,url)=>jsonAt(url);
+for (const code of fxCodes) rememberFx(code,read('fx.v1.'+code,null),false);
 async function crosses(){
  await Promise.allSettled(Object.entries(CROSS_SYMBOLS).map(async([id,symbol])=>{
  const url='https://query1.finance.yahoo.com/v8/finance/chart/'+encodeURIComponent(symbol)+'?range=5d&interval=5m';
  const data=(await feed(id,base+'/?url='+encodeURIComponent(url))).chart.result[0];
  const series=data.timestamp.map((t,i)=>{const v=data.indicators.quote[0].close[i];return {t:t*1000,v:v>0?(['EUR','GBP'].includes(id)?1/v:v):null}}).filter(safePoint);
- if(series.length)CROSS_HISTORY[id]=series;
+ if(series.length){
+   if(id!=='XAU'){
+     const now=Date.now();
+     const valid=series.filter(p=>p.t<=now).sort((a,b)=>a.t-b.t);
+     if(!valid.length)return;
+     rememberFx(id,valid.at(-1));
+     CROSS_HISTORY[id]=valid;
+   } else CROSS_HISTORY[id]=series;
+ }
  renderCrossCharts();renderCrossQuotes();
  }).concat([feed('rates','https://api.frankfurter.app/latest?from=USD&to=EUR,JPY,GBP').then(d=>{updateCrossReferenceRates(d);renderCrossQuotes()})]));
 }
