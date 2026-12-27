@@ -99,8 +99,10 @@ h2 span{color:var(--mute);font:11px var(--mono);letter-spacing:0}
 .cross{grid-template-columns:26% 26% 28% 20%;height:42px;gap:0;border-bottom:1px solid #1b222a}
 .cross:last-child{border:0}
 .cross svg{width:100%;height:28px;color:#8290a5;stroke-width:1.4}
-[data-cross-source]{display:block;font:9px/12px var(--mono);color:#acb9cb;white-space:nowrap}
-[data-cross-source]:empty{display:none}
+[data-fx-status],[data-cross-source]{display:block;font:9px/12px var(--mono);color:#acb9cb;white-space:nowrap}
+[data-fx-status]:empty,[data-cross-source]:empty{display:none}
+.cross.fx-stale small{color:var(--orange)}
+.cross [data-cross-source]{letter-spacing:-.25px}
 .cross b{font-family:var(--sans);font-weight:550}
 .cross-change{font-size:12px;color:var(--mute)}
 .marketTable{width:100%;border-collapse:collapse;font:13px var(--mono);white-space:nowrap;text-align:right}
@@ -295,7 +297,7 @@ footer{font-size:10px}
         }
         function rememberFx(code, point, persist=true) {
             if (!fxCodes.includes(code) || !Number.isSafeInteger(point?.t) || point.t>Date.now() ||
-                point.t<Date.now()-96*3600000 || !Number.isFinite(point.v) || point.v<=0) return;
+                point.t<=0 || !Number.isFinite(point.v) || point.v<=0) return;
             const old=fxLast[code];
             if (old && (old.t>point.t || (old.t===point.t && !old.ref && point.ref))) return;
             const entry={t:point.t,v:point.v,ref:point.ref===true};
@@ -355,10 +357,13 @@ footer{font-size:10px}
             if (currency !== 'XAU') {
                 const now=Date.now(), rate=fxLast[currency], closed=fxWeekend(now);
                 const age=now-rate?.t;
-                if (age>=0 && age<=(closed ? 96 : rate?.ref ? 72 : 36)*3600000) {
-                    const label=closed ? 'FX CLOSED' : rate.ref ? 'FX REF' : age>30*60000 ? 'FX LAST' : '';
+                if (age>=0) {
+                    const stale=age>(closed ? 96 : rate.ref ? 72 : 36)*3600000;
+                    const label=rate.ref ? 'FX REF' : stale ? 'FX LAST' : closed ? 'FX CLOSED' : age>30*60000 ? 'FX LAST' : '';
                     const detail=(rate.ref ? 'Reference date ' : 'Last FX quote ')+new Date(rate.t).toISOString().slice(0,rate.ref?10:16).replace('T',' ')+(rate.ref?'':' UTC');
-                    return {value:rate.v,label,detail};
+                    const iso=new Date(rate.t).toISOString();
+                    const stamp=rate.ref ? iso.slice(0,10) : iso.slice(8,10)+'.'+iso.slice(5,7)+' '+iso.slice(11,16)+'Z';
+                    return {value:rate.v,label,detail,stamp:label ? stamp : '',stale};
                 }
                 return { value:null, label:'', detail:'Rate unavailable' };
             }
@@ -377,7 +382,13 @@ footer{font-size:10px}
                 const digits = currency === 'JPY' || currency === 'XAU' ? 2 : 4;
                 price.textContent = value === null ? '—' : value.toLocaleString('en-US', { minimumFractionDigits:digits, maximumFractionDigits:digits });
                 const source = card.querySelector('[data-cross-source]');
-                if (source) { source.textContent = reference.label || ''; source.title = reference.detail; }
+                if (source) {
+                    const status=card.querySelector('[data-fx-status]');
+                    status.textContent=reference.label || '';
+                    source.textContent=reference.stamp || '';
+                    source.title=status.title=reference.detail;
+                    card.classList.toggle('fx-stale',!!reference.stale);
+                }
             }
         }
 
@@ -724,7 +735,7 @@ function drawBasket(){
 }
 function initCrosses(){
  for(const c of Object.keys(CROSS_SYMBOLS)){
- const row=document.createElement('div');row.className='cross';row.dataset.cross=c;row.innerHTML='<b>'+(c==='XAU'?'XAU/LTN':'LTN/'+c)+'</b><svg viewBox="0 0 76 32" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke"/><text x="33" y="20" stroke="none" fill="currentColor">—</text></svg><span><span data-cross-price>—</span>'+(c==='XAU'?'':'<small data-cross-source></small>')+'</span><span data-cross-change>—</span>';
+ const row=document.createElement('div');row.className='cross';row.dataset.cross=c;row.innerHTML='<b>'+(c==='XAU'?'XAU/LTN':'LTN/'+c+'<small data-fx-status></small>')+'</b><svg viewBox="0 0 76 32" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke"/><text x="33" y="20" stroke="none" fill="currentColor">—</text></svg><span><span data-cross-price>—</span>'+(c==='XAU'?'':'<small data-cross-source></small>')+'</span><span data-cross-change>—</span>';
  $('crossRows').append(row);
  }
 }
@@ -1228,7 +1239,7 @@ poll();crosses();fetchNews();
 setInterval(clock,10000);setInterval(driftTick,TICK_MS);
 setInterval(poll,20000);
 setInterval(()=>{if(!document.hidden){crosses();fetchNews()}},600000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){clock();poll();driftTick();redraw()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){clock();poll();crosses();driftTick();redraw()}});
 
 
 </script>
