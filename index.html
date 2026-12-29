@@ -224,13 +224,24 @@ footer{font-size:10px}
 
 .chart{--orange:#f7f9fc}
 .chart .tools .active{color:#fff;background:#ffffff13}
-#pulsePoint{position:absolute;pointer-events:none;left:0;top:0;width:8px;height:8px;margin:-4px;border-radius:50%;background:#fff;box-shadow:0 0 7px #ffffff90}
+#pulsePoint{position:absolute;pointer-events:none;left:0;top:0;width:8px;height:8px;margin:-4px;border-radius:50%;background:currentColor;box-shadow:0 0 7px currentColor}
 #pulsePoint::before,#pulsePoint::after{content:"";position:absolute;inset:0;border-radius:50%}
-#pulsePoint::before{background:white;animation:softBeat 1.85s ease-in-out infinite}
-#pulsePoint::after{inset:-1px;border:1px solid #fff;animation:softWave 1.85s ease-out infinite}
+#pulsePoint::before{background:currentColor;animation:softBeat 1.85s ease-in-out infinite}
+#pulsePoint::after{inset:-1px;border:1px solid currentColor;animation:softWave 1.85s ease-out infinite}
 @keyframes softBeat{0%,100%{opacity:.15;transform:scale(1.05)}45%{opacity:.38;transform:scale(1.7)}}
 @keyframes softWave{0%,24%{opacity:0;transform:scale(1)}36%{opacity:.55}95%,100%{opacity:0;transform:scale(2.35)}}
 @media(prefers-reduced-motion:reduce){#pulsePoint::before,#pulsePoint::after{animation:none;display:none}}
+
+.book{container-type:inline-size}
+.bookrow{grid-template-columns:20% 14% 17% 49%;font-size:clamp(11px,3.3cqw,13px);padding:0 12px}
+.bookrow span:last-child{text-align:right;font:550 clamp(9px,2.85cqw,12px) var(--sans);white-space:nowrap;color:#cbd4df}
+.bookhead,.bookhead span:last-child{font:10px var(--mono);letter-spacing:.4px;color:var(--mute)}
+.dealTitle,.deal{display:flex;justify-content:space-between;align-items:center;padding:0 12px;gap:4px}
+.dealTitle{font:10px var(--mono);color:var(--mute);border-top:1px solid var(--line);padding-top:9px}
+.deal{font:clamp(10px,3.1cqw,12px) var(--mono);height:34px}
+.deal time{color:var(--mute)}
+.deal b{font:600 clamp(9px,2.9cqw,12px) var(--sans);white-space:nowrap}
+@container(max-width:325px){.bookrow,.deal,.dealTitle{padding-left:7px;padding-right:7px}.bookrow span:last-child,.deal b{font-size:9px}}
 </style></head>
 <body>
 <header><div class="top">
@@ -271,9 +282,11 @@ footer{font-size:10px}
 </div>
 <div class="chartBottom"><div><b id="plotPair">LTN/USD</b><span id="interval" title="SIM = simulated movement between quotes"></span></div><div class="zoom"><button id="minus" aria-label="Zoom out">−</button><button id="reset" title="Reset view" data-i="reset" aria-label="Reset view"></button><button id="plus" aria-label="Zoom in">+</button></div><span id="asOf"></span></div>
 </section>
-<aside><section class="panel book"><h2>Order book · SIM <span>USD <i>·</i> Size $M</span></h2>
-<div class="bookrow bookhead"><span>Price</span><span>Size</span><span>Cumulative</span></div>
+<aside><section class="panel book"><h2>Order book <span id="bookSession">USD · Size $M</span></h2>
+<div class="bookrow bookhead"><span>Price</span><span>Size</span><span title="Cumulative">Cum.</span><span>Bank</span></div>
 <div id="asks"></div><div class="mid"><small>SPREAD</small><span id="spread">—</span><b id="mid"></b></div><div id="bids"></div>
+<div class="dealTitle"><span>Simulated bank activity</span><span>Last trade · $M</span></div>
+<div class="deal"><time id="dealTime">—</time><b id="dealBank">—</b><span id="dealPrice">—</span><span id="dealSize">—</span></div>
 </section>
 <section class="panel crosses"><h2>Cross rates <span>1D</span></h2><div id="crossRows"></div></section></aside>
 <section class="panel holdings"><h2>Basket <span id="basketMeta">5 markets</span></h2>
@@ -723,15 +736,45 @@ function nextSize(size,reset,randomValue){
  if(!size||reset)return 40+Math.floor(randomValue*451);
  return clamp(size+Math.round((randomValue-.5)*96+(265-size)*.025),40,490);
 }
+const zurichDay=new Intl.DateTimeFormat('en-US',{timeZone:'Europe/Zurich',weekday:'short'});
+const dealClock=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Zurich',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+const weekdayBanks=[['GRONLANDSBANKEN',36],['BANKIVIK',23],['CITIBANK UK',15],['JPMORGAN CHASE',11],['NORDEA',8],['AARONS FIN',5],['HSBC UK',2]];
+const otcBanks=[['Gronlandsbanken OTC',60],['JPMorgan Chase OTC',40]];
+function isOTC(t){return ['Sat','Sun'].includes(zurichDay.format(t))}
+function pickBank(otc,roll){
+ const options=otc?otcBanks:weekdayBanks;
+ let left=roll*100;
+ for(const [name,weight] of options){left-=weight;if(left<0)return name}
+ return options.at(-1)[0];
+}
+function liquidity(raw,otc){return otc?Math.round(raw/2):raw}
+let bookOTC,dealDue=0,dealSlot=0,bankSlots=[],rareBanks=[];
+function resetBankFlow(now,otc){
+ bookOTC=otc;dealDue=now;dealSlot=0;
+ bankSlots=Array.from({length:10},()=>pickBank(otc,Math.random()));
+ rareBanks=[{name:'DANSKE BANK',delay:180000,due:now+150000+Math.random()*60000},{name:'FAROE FINANCE',delay:300000,due:now+270000+Math.random()*60000}];
+ put('bookSession',otc?'OTC · USD · Size $M':'USD · Size $M');
+}
+function bankFlow(now,otc){
+ if(otc!==bookOTC)resetBankFlow(now,otc);
+ if(now<dealDue)return -1;
+ dealDue=now+1500+Math.random()*1500;
+ const slot=dealSlot++*3%10;
+ const rare=!otc&&rareBanks.find(b=>now>=b.due);
+ if(rare){bankSlots[slot]=rare.name;rare.due=now+rare.delay+(Math.random()-.5)*60000}
+ else bankSlots[slot]=pickBank(otc,Math.random());
+ return slot;
+}
 function book(active){
  const mid=Math.round(displayedPrice*10000);
  if(!mid)return;
- const levels=5;
+ const levels=5,now=Date.now(),otc=isOTC(now),trade=active?bankFlow(now,otc):-1;
+ if(!active){for(const id of ['dealTime','dealBank','dealPrice','dealSize'])put(id,'—');bookOTC=undefined}
  let maxTotal=1;
  for(const [id,side] of [['asks',1],['bids',-1]]){
   const node=$(id),rows=ladder[id];
   if(!rows.length){
-   node.innerHTML='<div class="bookrow"><span></span><span></span><span></span></div>'.repeat(levels);
+   node.innerHTML='<div class="bookrow"><span></span><span></span><span></span><span></span></div>'.repeat(levels);
    for(let j=0;j<levels;j++)rows.push({el:node.children[side===1?levels-j-1:j],size:0,total:0});
   }
   let total=0;
@@ -740,13 +783,21 @@ function book(active){
    const px=fmt((mid+side*(j+1))/10000);
    if(r.el.children[0].textContent!==px)r.el.children[0].textContent=px;
    if(!active){
-    r.el.children[1].textContent=r.el.children[2].textContent='—';
+    r.el.children[3].textContent=r.el.children[1].textContent=r.el.children[2].textContent='—';
     r.el.style.setProperty('--depth',0);
     continue;
    }
    r.size=nextSize(r.size,j===replace,Math.random());
-   r.total=total+=r.size;
-   r.el.children[1].textContent=fmt(r.size/100,2);
+   const size=liquidity(r.size,otc),slot=j+(side===1?0:levels);
+   const name=bankSlots[slot];
+   if(r.el.children[3].textContent!==name)r.el.children[3].textContent=name;
+   if(slot===trade){
+    put('dealTime',dealClock.format(now));put('dealBank',name);put('dealPrice',px);
+    $('dealPrice').className=side===1?'up':'down';
+    put('dealSize',fmt(Math.max(1,Math.round(size*(.15+Math.random()*.75)))/100,2));
+   }
+   r.total=total+=size;
+   r.el.children[1].textContent=fmt(size/100,2);
    r.el.children[2].textContent=fmt(r.total/100,2);
   }
   maxTotal=Math.max(maxTotal,total);
@@ -913,7 +964,7 @@ async function poll(){
  }catch{clock()}finally{quoteBusy=false}
 }
 const ranges={'15M':H/4,'1H':H,'3H':3*H,'6H':6*H,'12H':12*H,'1D':D,'3D':3*D,'1W':7*D,'1M':30*D,'1Y':365*D};
-const canvas=$('plot'),ctx=canvas.getContext('2d'),trace='#ffffff',green='#26d7a0',red='#ff6073',grey='#929faf';
+const canvas=$('plot'),ctx=canvas.getContext('2d'),green='#26d7a0',red='#ff6073',grey='#929faf';
 let selected='1D',duration=D,end=0,follow=true,mode=read('mode','candle'),measuring=false,a=null,b=null,hover=null,pointer=null,frame=0,geometry=null,pinch=null,dragged=false;
 const touches=new Map();
 function firstAfter(t){let l=0,r=points.length;while(l<r){let m=(l+r)>>1;if(points[m].t<t)l=m+1;else r=m}return l}
@@ -966,6 +1017,7 @@ function updateSummary(rows,low,high){
  $('pin').style.width=(100*pos)+'%';put('position',!follow?'VIEW END':rows.length?Math.round(pos*100)+'%':'');
  $('spot').title=follow?'Current spot':'Last price of this view';
  put('span',selected||elapsed(duration));
+ return color==='up'?green:color==='down'?red:'#ffffff';
 }
 function barsFor(rows,ms,start,months=0,span=0){
  const bars=[];let prev,index,boundary=-Infinity;
@@ -1031,7 +1083,8 @@ function paint(){
   if(tick.low<lo.v)lo={t:last.t,v:tick.low};
   if(tick.high>hi.v)hi={t:last.t,v:tick.high};
  }
- updateSummary(rows,smooth?view.lo?.v:lo?.v,smooth?view.hi?.v:hi?.v);
+ const trace=updateSummary(rows,smooth?view.lo?.v:lo?.v,smooth?view.hi?.v:hi?.v);
+ pulse.style.color=trace;
  $('tip').hidden=true;
  if(!lo){pulse.hidden=true;geometry={left,wide,start,end};$('hint').hidden=true;write('No observations in this window',w/2,h/2,grey,'center');return}
  const range=Math.max(.0012,hi.v-lo.v),center=(hi.v+lo.v)/2,high=center+.62*range,low=center-.62*range;
@@ -1057,9 +1110,9 @@ function paint(){
  stroke(Math.round(x)+.5,top,Math.round(x)+.5,bottom,'#192028');write(label,tx,h-14,grey,'center');prior=tx+width/2;lastLabel=label;
  }
  ctx.save();ctx.beginPath();ctx.rect(left-4,top-3,wide+9,bottom-top+6);ctx.clip();
- ctx.setLineDash([3,4]);stroke(left,markerY,right+5,markerY,'#ffffff50');ctx.setLineDash([]);
+ ctx.setLineDash([3,4]);stroke(left,markerY,right+5,markerY,trace+'58');ctx.setLineDash([]);
  if(mode==='line'){
- const grad=ctx.createLinearGradient(0,top,0,bottom);grad.addColorStop(0,'rgba(250,252,255,.25)');grad.addColorStop(.5,'rgba(220,232,248,.105)');grad.addColorStop(1,'rgba(192,212,239,.008)');
+ const grad=ctx.createLinearGradient(0,top,0,bottom);grad.addColorStop(0,trace+'42');grad.addColorStop(.5,trace+'1b');grad.addColorStop(1,trace+'02');
  let startX,prev;
  const finish=()=>{if(!prev)return;ctx.strokeStyle=trace;ctx.lineWidth=1.8;ctx.lineCap='round';ctx.lineJoin='round';ctx.stroke();ctx.lineTo(X(prev.t),bottom);ctx.lineTo(startX,bottom);ctx.closePath();ctx.fillStyle=grad;ctx.fill()};
  for(const p of line.out){
@@ -1234,7 +1287,7 @@ function download(name,data){
 function archive(){
  const last=history.at(-1)?.t,tail=last&&Date.now()-last>11*60000?[[last,Date.now()]]:[],issues=gaps.concat(tail);
  modal('Data & archive','<p>RTCB LIVE · '+Intl.DateTimeFormat().resolvedOptions().timeZone+'</p>'+row('Worker observations',recorded.size.toLocaleString('en-US'))+row('Local samples',samples.size)+row('Last archive sync',lastArchiveSync?fullDate.format(lastArchiveSync):'—')+row('Gaps over 11 minutes',issues.length)+issues.slice(-3).map(([a,b])=>row(dayMonth.format(a)+' '+hm.format(a)+' → '+hm.format(b),elapsed(b-a))).join('')+
- '<p style="margin-top:14px">Jan 2013 – Aug 2024 · 140 supplied monthly rates at midnight in Zürich on the first of each month. Hourly values between them are modeled. The pre-Worker series from Aug 2024 includes simulated and estimated prices. Candles use the previous close as the open when contiguous.</p><p>Order sizes and small spot movements are simulated. In 15M, dots mark recorded quotes. Only the current quote has simulated ticks (SIM), discarded on the next quote or reload. In 15M line mode, straight lines connect recorded quotes up to 5 min 30 s apart. No intermediate prices are recorded. Longer gaps are left blank. Measurements use recorded prices. Alerts use the underlying quotes. The New York session follows the feed. Cross rates use market or reference prices.</p><button id="export" class="primary">Export history · JSON</button><button id="import">Import history</button><input id="file" type="file" accept=".json,.csv" hidden><button id="copy">Save terminal · HTML</button><p id="importState"></p>');
+ '<p style="margin-top:14px">Jan 2013 – Aug 2024 · 140 supplied monthly rates at midnight in Zürich on the first of each month. Hourly values between them are modeled. The pre-Worker series from Aug 2024 includes simulated and estimated prices. Candles use the previous close as the open when contiguous.</p><p>Bank assignments, trades, order sizes and small spot movements are simulated. Bank names do not indicate actual participation. Weekend OTC mode uses Zurich time and halves displayed quantities. In 15M, dots mark recorded quotes. Only the current quote has simulated ticks (SIM), discarded on the next quote or reload. In 15M line mode, straight lines connect recorded quotes up to 5 min 30 s apart. No intermediate prices are recorded. Longer gaps are left blank. Measurements use recorded prices. Alerts use the underlying quotes. The New York session follows the feed. Cross rates use market or reference prices.</p><button id="export" class="primary">Export history · JSON</button><button id="import">Import history</button><input id="file" type="file" accept=".json,.csv" hidden><button id="copy">Save terminal · HTML</button><p id="importState"></p>');
  $('export').onclick=()=>download('ltn-usd-history.json',JSON.stringify({version:3,monthly:monthlyAnchors.map(([t,v])=>({t,v})),monthlyZone:'Europe/Zurich',points:history,samples:[...samples.values()],estimates:readData('suppliedGapHistory')}));
  $('copy').onclick=async()=>{try{const r=await fetch(location.href);if(!r.ok)throw Error();download('LTN-USD.html',await r.text())}catch{put('importState','Use Save Page in your browser.')}};
  $('import').onclick=()=>$('file').click();$('file').onchange=async e=>{
