@@ -553,7 +553,7 @@ function compactLine(rows,start,span,width){
  }
  for(const p of rows){
   const next=Math.floor((p.t-start)*width/span);
-  const gap=prev&&p.t-prev.t>gapFor(prev,p);
+  const gap=prev&&p.t-prev.t>gapFor(prev,p,span);
   if(gap||next!==col){
    flush();
    if(gap)breaks.add(p);
@@ -570,7 +570,8 @@ let viewportCache;
 function getViewport(start,end,wide,mobile){
  const cache=viewportCache;
  if(cache&&cache.points===points&&cache.start===start&&cache.end===end&&cache.wide===wide&&cache.mode===mode&&cache.mobile===mobile)return cache;
- const rows=points.slice(firstAfter(start),firstAfter(end+1)),span=end-start;
+ const span=end-start,slice=points.slice(firstAfter(start),firstAfter(end+1));
+ const rows=span===H/4?slice.filter(p=>!hourlySources.has(p.source)):slice;
  let lo=rows[0],hi=lo,density=0,previousGap=0;
  for(let j=1;j<rows.length;j++){
   const p=rows[j],prev=rows[j-1],d=p.t-prev.t;
@@ -581,8 +582,8 @@ function getViewport(start,end,wide,mobile){
  const months=span>730*D?([1,2,3,6,12,24,36,60].find(n=>wide*n*30.44*D>=span*4.4)||120):0;
  const steps=[.5,1,2,3,5,10,15,30,60,120,180,240,360,720,1440,2880,4320,7200,10080,20160,43200];
  const desired=Math.max(span/(wide/(mobile?6:7)),Math.min(density*.9,H));
- const interval=months?months*30.44*D:(steps.find(i=>i*60000>=desired)||43200)*60000;
- const bars=mode==='candle'?barsFor(rows,interval,start,months):null;
+ const interval=span===H/4?30000:months?months*30.44*D:(steps.find(i=>i*60000>=desired)||43200)*60000;
+ const bars=mode==='candle'?barsFor(rows,interval,start,months,span):null;
  const line=mode==='line'?compactLine(rows,start,span,wide):null;
  viewportCache={points,start,end,wide,mobile,mode,rows,hi,lo,months,interval,bars,line};
  return viewportCache;
@@ -633,7 +634,7 @@ function accept(row){
  if(!row||!safePoint({t:row.asOf,v:row.nav})||row.asOf<row.basket?.effectiveAt||row.asOf<=(q?.asOf||0)||!(row.fx?.usdchf>0)||!Array.isArray(items)||items.length!==5||new Set(items.map(i=>i.symbol)).size!==5||items.some(i=>known[i.symbol]!==i.weight||!(i.units>0)||!(row.usedPrices?.[i.symbol]>0)))return false;
  const sum=items.reduce((v,i)=>v+usdValue(i,row),0);
  if(!Number.isFinite(sum)||Math.abs(sum-row.nav)>.000002||q&&items.some(i=>q.basket.items.find(old=>old.symbol===i.symbol)?.units!==i.units))return false;
- const previous=q;q=row;drift=0;
+ const previous=q;q=row;drift=0;displayTrail.length=0;
  if(row.usedPrices.XAU>0)xauCrossReference={price:row.usedPrices.XAU,source:row.sources.XAU};
  checkAlerts(previous,row);drawBasket();clock();driftTick(true);return true;
 }
@@ -648,38 +649,11 @@ function clock(){
  if(follow)put('asOf',q?(fresh?hms.format(q.asOf):dayMonth.format(q.asOf)+' '+hm.format(q.asOf)):'—');
 }
 // Display-only motion. The Worker quote, sample series and alerts never receive simulated ticks.
-// Ephemeral 15-minute chart layer. Keep confirmed points, alerts and exports separate.
+// Only animate the open quote. Never reconstruct or retain simulated history.
 const displayTrail=[];
 function rememberDisplay(t,v){
- const prev=displayTrail.at(-1);
- if(prev&&t<=prev.t)return;
+ if(t<=(displayTrail.at(-1)?.t??q.asOf))return;
  displayTrail.push({t,v,preview:true});
- while(displayTrail.length>4000||displayTrail[0].t<t-16*60000)displayTrail.shift();
-}
-function previewRows(rows,start,end){
- const out=[];
- let i=0,prev=null;
- for(const point of rows){
-  while(i<displayTrail.length&&displayTrail[i].t<point.t){
-   const p=displayTrail[i++];
-   if(prev&&p.t>prev.t)out.push(p);
-  }
-  // Fill short intervals before this tab was opened, anchored at both real prices.
-  if(prev&&out.at(-1)===prev&&point.t-prev.t<=300000){
-   const dt=point.t-prev.t;
-   for(let t=prev.t+1000;t<point.t;t+=1000){
-    const u=(t-prev.t)/dt;
-    const ripple=Math.sin(Math.PI*u)*(.00010*Math.sin(t/3900)+.00005*Math.sin(t/1100));
-    out.push({t,v:prev.v+(point.v-prev.v)*u+ripple,preview:true});
-   }
-  }
-  out.push(point);prev=point;
- }
- for(;prev&&i<displayTrail.length;i++){
-  const p=displayTrail[i];
-  if(p.t>prev.t&&p.t<=end)out.push(p);
- }
- return out.filter(p=>p.t>=start);
 }
 const TICK_MS=250;
 const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
@@ -963,7 +937,7 @@ function updateSummary(rows,low,high){
  $('spot').title=follow?'Current spot':'Last price of this view';
  put('span',selected||elapsed(duration));
 }
-function barsFor(rows,ms,start,months=0){
+function barsFor(rows,ms,start,months=0,span=0){
  const bars=[];let prev,index,boundary=-Infinity;
  for(const p of rows){
  if(months&&p.t>=boundary){
@@ -973,7 +947,7 @@ function barsFor(rows,ms,start,months=0){
  const bucket=months?monthStart(index):Math.floor(p.t/ms)*ms;
  let bar=bars.at(-1);
  if(!bar||bar.t!==bucket){
- const open=prev&&p.t-prev.t<=gapFor(prev,p)?prev.v:p.v;
+ const open=prev&&p.t-prev.t<=gapFor(prev,p,span)?prev.v:p.v;
  bar={t:bucket,o:open,c:p.v,h:Math.max(open,p.v),l:Math.min(open,p.v)};if(months)bar.center=(bucket+boundary)/2;bars.push(bar);
  }
  bar.c=p.v;bar.h=Math.max(p.v,bar.h);bar.l=Math.min(p.v,bar.l);prev=p;
@@ -981,7 +955,8 @@ function barsFor(rows,ms,start,months=0){
  return bars;
 }
 const hourlySources=new Set(['supplied-monthly','modeled-hourly','simulated-hourly','simulated-transition','reconstructed-site']);
-const gapFor=(p,r)=>hourlySources.has(p.source)||hourlySources.has(r.source)?2.2*H:11*60000;
+// At 20 s polling cadence, leave missed updates blank on 15M.
+const gapFor=(p,r,span)=>span===H/4?35000:hourlySources.has(p.source)||hourlySources.has(r.source)?2.2*H:11*60000;
 const stroke=(x1,y1,x2,y2,color,width=1)=>{ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke()};
 const dot=(x,y,r,color)=>{ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);ctx.fillStyle=color;ctx.fill()};
 function write(s,x,y,color,align='left'){ctx.fillStyle=color;ctx.textAlign=align;ctx.fillText(s,x,y)}
@@ -999,7 +974,7 @@ function paint(){
  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
  ctx.font=(mobile?'11':'12')+'px '+getComputedStyle(document.body).getPropertyValue('--mono');ctx.textBaseline='middle';
  const anchor=points.at(-1);
- const smooth=follow&&duration===H/4&&!measuring&&!motionPreference.matches&&activeTick?.t===anchor.t&&Date.now()-anchor.t<120000;
+ const smooth=follow&&duration===H/4&&!hourlySources.has(anchor.source)&&!measuring&&!motionPreference.matches&&activeTick?.t===anchor.t&&Date.now()-anchor.t<120000;
  if(follow)end=smooth?Math.max(anchor.t,displayTrail.at(-1)?.t??0):anchor.t;
  if(selected==='HIST')duration=end-points[0].t;
  if(selected==='5Y')duration=end-fiveYearStart(end);
@@ -1009,9 +984,9 @@ function paint(){
  const X=t=>left+wide*(t-start)/duration;
  const view=getViewport(start,end,wide,mobile);
  const {rows,months,interval}=view;
- const visual=smooth?previewRows(points.slice(Math.max(0,firstAfter(start)-1)),start,end):rows;
+ const visual=smooth?rows.concat(displayTrail):rows;
  const line=smooth&&mode==='line'?compactLine(visual,start,duration,wide):view.line;
- const bars=smooth&&mode==='candle'?barsFor(visual,interval,start):view.bars;
+ const bars=smooth&&mode==='candle'?barsFor(visual,interval,start,0,duration):view.bars;
  let {lo,hi}=view;
  const last=rows.at(-1);
  const tick=follow&&activeTick&&last?.t===activeTick.t?activeTick:null;
@@ -1060,7 +1035,9 @@ function paint(){
  if(!prev||line.breaks.has(p)){finish();ctx.beginPath();startX=X(p.t);ctx.moveTo(startX,y)}
  else ctx.lineTo(X(p.t),y);prev=p;
  }
- finish();dot(X(visual.at(-1).t),markerY,6,'#ffac363b');dot(X(visual.at(-1).t),markerY,3,orange);
+ finish();
+ if(duration===H/4)for(const p of rows)dot(X(p.t),Y(p.v),1.9,orange);
+ dot(X(visual.at(-1).t),markerY,6,'#ffac363b');dot(X(visual.at(-1).t),markerY,3,orange);
  }else{
  const width=clamp(interval/duration*wide*.72,1.4,mobile?13:17);
  for(const sourceBar of bars){
@@ -1221,7 +1198,7 @@ function download(name,data){
 function archive(){
  const last=history.at(-1)?.t,tail=last&&Date.now()-last>11*60000?[[last,Date.now()]]:[],issues=gaps.concat(tail);
  modal('Data & archive','<p>RTCB LIVE · '+Intl.DateTimeFormat().resolvedOptions().timeZone+'</p>'+row('Worker observations',recorded.size.toLocaleString('en-US'))+row('Local samples',samples.size)+row('Last archive sync',lastArchiveSync?fullDate.format(lastArchiveSync):'—')+row('Gaps over 11 minutes',issues.length)+issues.slice(-3).map(([a,b])=>row(dayMonth.format(a)+' '+hm.format(a)+' → '+hm.format(b),elapsed(b-a))).join('')+
- '<p style="margin-top:14px">Jan 2013 – Aug 2024 · 140 supplied monthly rates at midnight in Zürich on the first of each month. Hourly values between them are modeled. The pre-Worker series from Aug 2024 includes simulated and estimated prices. Candles use the previous close as the open when contiguous.</p><p>Order sizes and small spot movements are simulated. The live 15M view marked SIM includes temporary simulated ticks between quotes. Measurements use recorded prices. Alerts use the underlying quotes. The New York session follows the feed. Cross rates use market or reference prices.</p><button id="export" class="primary">Export history · JSON</button><button id="import">Import history</button><input id="file" type="file" accept=".json,.csv" hidden><button id="copy">Save terminal · HTML</button><p id="importState"></p>');
+ '<p style="margin-top:14px">Jan 2013 – Aug 2024 · 140 supplied monthly rates at midnight in Zürich on the first of each month. Hourly values between them are modeled. The pre-Worker series from Aug 2024 includes simulated and estimated prices. Candles use the previous close as the open when contiguous.</p><p>Order sizes and small spot movements are simulated. In 15M, dots mark recorded quotes. Only the current quote has simulated ticks (SIM), discarded on the next quote or reload. Gaps over 35 seconds are left blank. Measurements use recorded prices. Alerts use the underlying quotes. The New York session follows the feed. Cross rates use market or reference prices.</p><button id="export" class="primary">Export history · JSON</button><button id="import">Import history</button><input id="file" type="file" accept=".json,.csv" hidden><button id="copy">Save terminal · HTML</button><p id="importState"></p>');
  $('export').onclick=()=>download('ltn-usd-history.json',JSON.stringify({version:3,monthly:monthlyAnchors.map(([t,v])=>({t,v})),monthlyZone:'Europe/Zurich',points:history,samples:[...samples.values()],estimates:readData('suppliedGapHistory')}));
  $('copy').onclick=async()=>{try{const r=await fetch(location.href);if(!r.ok)throw Error();download('LTN-USD.html',await r.text())}catch{put('importState','Use Save Page in your browser.')}};
  $('import').onclick=()=>$('file').click();$('file').onchange=async e=>{
