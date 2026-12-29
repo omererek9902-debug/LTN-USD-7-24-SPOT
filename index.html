@@ -221,27 +221,37 @@ footer{font-size:10px}
 .marketTable th:first-child{padding-left:7px}
 .marketTable :is(th,td):last-child{padding-right:7px}
 }
+
+.chart{--orange:#f7f9fc}
+.chart .tools .active{color:#fff;background:#ffffff13}
+#pulsePoint{position:absolute;pointer-events:none;left:0;top:0;width:8px;height:8px;margin:-4px;border-radius:50%;background:#fff;box-shadow:0 0 7px #ffffff90}
+#pulsePoint::before,#pulsePoint::after{content:"";position:absolute;inset:0;border-radius:50%}
+#pulsePoint::before{background:white;animation:softBeat 1.85s ease-in-out infinite}
+#pulsePoint::after{inset:-1px;border:1px solid #fff;animation:softWave 1.85s ease-out infinite}
+@keyframes softBeat{0%,100%{opacity:.15;transform:scale(1.05)}45%{opacity:.38;transform:scale(1.7)}}
+@keyframes softWave{0%,24%{opacity:0;transform:scale(1)}36%{opacity:.55}95%,100%{opacity:0;transform:scale(2.35)}}
+@media(prefers-reduced-motion:reduce){#pulsePoint::before,#pulsePoint::after{animation:none;display:none}}
 </style></head>
 <body>
 <header><div class="top">
 <div class="brand"><svg viewBox="0 0 26 24" aria-hidden="true"><path d="M2 21V9h5v12zm8 0V2h5v19zm8 0V6h5v15z" fill="currentColor"/></svg><span>RTCB <em>LIVE</em></span></div>
 <span class="terminal">SPOT TERMINAL</span>
 <div class="clocks"><span>New York <b id="ny"></b> <small id="session"></small></span><span>Zürich <b id="zh"></b></span><span>Tokyo <b id="ty"></b></span></div>
-<div class="topActions"><span id="feed" class="muted">—/5 Markets LIVE</span>
+<div class="topActions"><span id="feed" class="muted">—/5 Feeds LIVE</span>
 <button id="bell" title="Price alerts" aria-label="Price alerts" data-i="bell"></button>
 <button id="data" title="Data & archive" aria-label="Data and archive" data-i="archive"></button></div>
 </div></header>
 <main><div id="connection" style="padding:7px 0;color:var(--orange);font-size:13px"><span id="statusText">Verbindung wird geprüft …</span> <button id="retry">Neu verbinden</button></div>
 <section class="quote panel">
 <div class="pair"><div><h1>LTN<span> / </span>USD <small id="spotTag">SPOT</small></h1><div id="spot">—</div></div>
-<div class="delta"><strong id="percent">—</strong><div><span id="delta">—</span> <small id="span">3H</small></div></div></div>
+<div class="delta"><strong id="percent">—</strong><div><span id="delta">—</span> <small id="span">1D</small></div></div></div>
 <div class="range"><div class="row"><span id="rangeLo">LOW</span><span id="position"></span><span id="rangeHi">HIGH</span></div><div class="rail"><div id="pin"></div></div><div class="row"><b id="lo">—</b><b id="hi">—</b></div></div>
 <div class="stats"><div>24H LOW<b id="low24">—</b></div><div>24H HIGH<b id="high24">—</b></div><div id="athStat" hidden title="Highest point across the full history, including historical model values">ALL-TIME HIGH<b id="ath">—</b><small id="athGap"></small></div></div>
 </section>
 <div class="layout">
 <section class="panel chart" id="chart">
 <div class="toolbar">
-<nav id="ranges" aria-label="Time range"><button data-range="3H" class="active">3H</button><button data-range="1D">1D</button><button data-range="1W">1W</button>
+<nav id="ranges" aria-label="Time range"><button data-range="3H">3H</button><button data-range="1D" class="active">1D</button><button data-range="1W">1W</button>
 <button id="more" aria-controls="morePanel" aria-expanded="false"><span>More</span><svg viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg></button></nav>
 <div id="morePanel" hidden>
 <button data-range="15M">15 min</button><button data-range="1H">1 hour</button><button data-range="6H">6 hours</button><button data-range="12H">12 hours</button><button data-range="3D">3 days</button><button data-range="1M">1 month</button><button data-range="YTD">YTD</button><button data-range="1Y">1 year</button><button data-range="5Y">5 years</button><button data-range="HIST">HIST</button><button id="custom">Custom…</button>
@@ -254,6 +264,7 @@ footer{font-size:10px}
 </div>
 <div id="stage">
 <canvas id="plot" tabindex="0" aria-label="LTN / USD chart. Use arrow keys to pan, plus or minus to zoom and End to return to live."></canvas>
+<span id="pulsePoint" aria-hidden="true" hidden></span>
 <button id="live" hidden>→ Live</button>
 <div id="hint" hidden></div>
 <div id="tip" hidden></div>
@@ -645,13 +656,21 @@ function usdValue(item,row=q){return item.units*row.usedPrices[item.symbol]/(ite
 let onlineQuote=false,demoStart=Date.now();
 function connected(){return onlineQuote&&q&&Date.now()-q.asOf<120000}
 function demoTime(){return q.asOf+(Date.now()-demoStart)%20000}
+function hasQuoteFeed(row,item){
+ const symbol=item.symbol,source=row.sources?.[symbol],price=row.usedPrices?.[symbol];
+ if(!Number.isFinite(price)||price<=0||row.missing?.includes?.(symbol))return false;
+ if(symbol==='OERL'&&source==='yahoo_last')return true;
+ return /^(okx|coinbase|yahoo|coingecko|finnhub|binance_fapi|(?:binance|hyperliquid|okx|kucoin|bingx)_perp)$/.test(source);
+}
 function clock(){
  const now=Date.now();for(const [id,f] of Object.entries(times))put(id,f.format(now));
  const fresh=connected();
- put('statusText',fresh?'Feed verbunden · Orderbuch und Zwischenticks simuliert':(onlineQuote?'Feed unterbrochen · Letzter Kurs vom ':'Demo · Simulation am gespeicherten Kurs vom ')+(q?new Date(q.asOf).toLocaleString('de-CH'):'–'));
+ $('connection').hidden=!!fresh;
+ if(!fresh)put('statusText',(onlineQuote?'Feed unterbrochen · Letzter Kurs vom ':'Demo · Simulation am gespeicherten Kurs vom ')+(q?new Date(q.asOf).toLocaleString('de-CH'):'–'));
  $('retry').hidden=!!fresh;
- const count=fresh?q.basket.items.filter(i=>/^(okx|coinbase|yahoo|coingecko|finnhub|binance_fapi|(?:binance|hyperliquid|okx|kucoin|bingx)_perp)$/.test(q.sources?.[i.symbol])).length:0;
- put('feed',fresh?count+'/5 Markets LIVE':onlineQuote?'OFFLINE':'DEMO');$('feed').style.color=count===5?'var(--green)':count?'var(--orange)':'var(--mute)';
+ const count=fresh?q.basket.items.filter(i=>hasQuoteFeed(q,i)).length:0;
+ $('feed').title=fresh&&q.sources?.OERL==='yahoo_last'?'Aktive Kursfeeds · OERL: letzter verfügbarer Yahoo-Kurs, eventuell verzögert':'Aktive Kursfeeds';
+ put('feed',fresh?count+'/5 Feeds LIVE':onlineQuote?'OFFLINE':'DEMO');$('feed').style.color=count===5?'var(--green)':count?'var(--orange)':'var(--mute)';
  const session=fresh?({pre:'PRE',regular:'OPEN',open:'OPEN',post:'POST',closed:'CLOSED'}[q.usSession||q.market?.session]||''):'';
  $('session').hidden=!session;put('session',session);
  if(follow)put('asOf',q?(fresh?hms.format(q.asOf):dayMonth.format(q.asOf)+' '+hm.format(q.asOf)):'—');
@@ -894,8 +913,8 @@ async function poll(){
  }catch{clock()}finally{quoteBusy=false}
 }
 const ranges={'15M':H/4,'1H':H,'3H':3*H,'6H':6*H,'12H':12*H,'1D':D,'3D':3*D,'1W':7*D,'1M':30*D,'1Y':365*D};
-const canvas=$('plot'),ctx=canvas.getContext('2d'),orange='#ffac36',green='#26d7a0',red='#ff6073',grey='#929faf';
-let selected='3H',duration=3*H,end=0,follow=true,mode=read('mode','candle'),measuring=false,a=null,b=null,hover=null,pointer=null,frame=0,geometry=null,pinch=null,dragged=false;
+const canvas=$('plot'),ctx=canvas.getContext('2d'),trace='#ffffff',green='#26d7a0',red='#ff6073',grey='#929faf';
+let selected='1D',duration=D,end=0,follow=true,mode=read('mode','candle'),measuring=false,a=null,b=null,hover=null,pointer=null,frame=0,geometry=null,pinch=null,dragged=false;
 const touches=new Map();
 function firstAfter(t){let l=0,r=points.length;while(l<r){let m=(l+r)>>1;if(points[m].t<t)l=m+1;else r=m}return l}
 const nearest=t=>{const n=firstAfter(t);return !n?points[0]:n===points.length||t-points[n-1].t<=points[n].t-t?points[n-1]:points[n]};
@@ -977,8 +996,10 @@ function previewBar(bar,tick){
  if(!tick)return bar;
  return {...bar,c:tick.close,h:Math.max(bar.h,tick.high),l:Math.min(bar.l,tick.low)};
 }
+const pulse=$('pulsePoint');
 function paint(){
- if(!points.length)return;
+ if(!points.length){pulse.hidden=true;return}
+ if(mode!=='line')pulse.hidden=true;
  const w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;
  const dpr=Math.min(3,window.devicePixelRatio||1),mobile=w<570;
  if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr)}
@@ -1012,7 +1033,7 @@ function paint(){
  }
  updateSummary(rows,smooth?view.lo?.v:lo?.v,smooth?view.hi?.v:hi?.v);
  $('tip').hidden=true;
- if(!lo){geometry={left,wide,start,end};$('hint').hidden=true;write('No observations in this window',w/2,h/2,grey,'center');return}
+ if(!lo){pulse.hidden=true;geometry={left,wide,start,end};$('hint').hidden=true;write('No observations in this window',w/2,h/2,grey,'center');return}
  const range=Math.max(.0012,hi.v-lo.v),center=(hi.v+lo.v)/2,high=center+.62*range,low=center-.62*range;
  const Y=v=>bottom-(v-low)/(high-low)*(bottom-top);
  geometry={start,end,X,Y,left,right,wide,top,bottom};
@@ -1036,19 +1057,23 @@ function paint(){
  stroke(Math.round(x)+.5,top,Math.round(x)+.5,bottom,'#192028');write(label,tx,h-14,grey,'center');prior=tx+width/2;lastLabel=label;
  }
  ctx.save();ctx.beginPath();ctx.rect(left-4,top-3,wide+9,bottom-top+6);ctx.clip();
- ctx.setLineDash([3,4]);stroke(left,markerY,right+5,markerY,'#ffac3666');ctx.setLineDash([]);
+ ctx.setLineDash([3,4]);stroke(left,markerY,right+5,markerY,'#ffffff50');ctx.setLineDash([]);
  if(mode==='line'){
- const grad=ctx.createLinearGradient(0,top,0,bottom);grad.addColorStop(0,'#ffac363b');grad.addColorStop(1,'#ffac3600');
+ const grad=ctx.createLinearGradient(0,top,0,bottom);grad.addColorStop(0,'rgba(250,252,255,.25)');grad.addColorStop(.5,'rgba(220,232,248,.105)');grad.addColorStop(1,'rgba(192,212,239,.008)');
  let startX,prev;
- const finish=()=>{if(!prev)return;ctx.strokeStyle=orange;ctx.lineWidth=1.65;ctx.lineJoin='round';ctx.stroke();ctx.lineTo(X(prev.t),bottom);ctx.lineTo(startX,bottom);ctx.closePath();ctx.fillStyle=grad;ctx.fill()};
+ const finish=()=>{if(!prev)return;ctx.strokeStyle=trace;ctx.lineWidth=1.8;ctx.lineCap='round';ctx.lineJoin='round';ctx.stroke();ctx.lineTo(X(prev.t),bottom);ctx.lineTo(startX,bottom);ctx.closePath();ctx.fillStyle=grad;ctx.fill()};
  for(const p of line.out){
  const y=p===visual.at(-1)&&!(duration===H/4&&!p.preview)?markerY:Y(p.v);
  if(!prev||line.breaks.has(p)){finish();ctx.beginPath();startX=X(p.t);ctx.moveTo(startX,y)}
  else ctx.lineTo(X(p.t),y);prev=p;
  }
  finish();
- if(duration===H/4)for(const p of rows)dot(X(p.t),Y(p.v),1.9,orange);
- dot(X(visual.at(-1).t),markerY,6,'#ffac363b');dot(X(visual.at(-1).t),markerY,3,orange);
+ if(duration===H/4)for(const p of rows)dot(X(p.t),Y(p.v),1.9,trace);
+ const px=X(visual.at(-1).t);
+ if(follow&&tick&&!measuring&&(connected()||!onlineQuote)){
+  pulse.style.transform='translate3d('+px+'px,'+markerY+'px,0)';
+  pulse.hidden=false;
+ }else{pulse.hidden=true;dot(px,markerY,3,trace)}
  }else{
  const width=clamp(interval/duration*wide*.72,1.4,mobile?13:17);
  for(const sourceBar of bars){
@@ -1064,8 +1089,8 @@ function paint(){
  write(fmt(p.v,selected==='HIST'&&dir<0?2:4),tx,yy,'#b1bdcc','center');
  };
  if(hi.v-lo.v>.0004&&h>210){mark(smooth?view.hi:hi,-1);mark(smooth?view.lo:lo,1)}
- ctx.fillStyle=orange;ctx.beginPath();ctx.roundRect(right+6,markerY-10,w-right-10,20,4);ctx.fill();
- write(fmt(marker),right+(w-right)/2+1,markerY+.5,'#110e09','center');
+ ctx.fillStyle=trace;ctx.beginPath();ctx.roundRect(right+10,markerY-10,w-right-14,20,4);ctx.fill();
+ ctx.save();ctx.font='600 '+(mobile?'10':'12')+'px '+getComputedStyle(document.body).getPropertyValue('--mono');write(fmt(marker),right+(w-right)/2+3,markerY+.5,'#0c1016','center');ctx.restore();
  const cursor=measuring?b||hover:hover;
  $('hint').hidden=!measuring;
  if(measuring){
@@ -1076,13 +1101,13 @@ function paint(){
  stroke(x1,Y(a.v),x2,Y(cursor.v),col,1.4);
  const first=a.t<cursor.t?a:cursor,final=first===a?cursor:a;
  put('hint',sign((final.v/first.v-1)*100,3)+'%  ·  '+sign(final.v-first.v,4)+'  ·  '+elapsed(Math.abs(final.t-first.t)));
- }if(a)dot(X(a.t),Y(a.v),4,orange);
+ }if(a)dot(X(a.t),Y(a.v),4,trace);
  }
  if(cursor&&cursor.t>=start&&cursor.t<=end){
  const inspected=!smooth&&tick&&!measuring&&cursor.t===last.t?tick.close:cursor.v;
  const x=X(cursor.t),y=Y(inspected);
  ctx.setLineDash([3,3]);stroke(x,top,x,bottom,'#8f9fb7');stroke(left,y,right,y,'#627185');ctx.setLineDash([]);
- dot(x,y,5,'#0a0e13');dot(x,y,3.3,orange);
+ dot(x,y,5,'#0a0e13');dot(x,y,3.3,trace);
  if(!measuring){
  const tip=$('tip');tip.hidden=false;
  tip.innerHTML=(duration<=D?hm.format(cursor.t):fullDate.format(cursor.t))+'<br><b>LTN/USD &nbsp;'+fmt(inspected)+'</b>';
@@ -1265,7 +1290,7 @@ for(const p of seed.samples)if(safePoint(p))samples.set(p.t,p);
 if(accept(seed.q))samples.set(q.asOf,{t:q.asOf,v:q.nav});
 joined();drawNews();clock();
 selectMode('line',false);
-setRange('15M');
+setRange('1D');
 restoreBrowserArchive().catch(()=>{});
 $('retry').onclick=()=>{put('statusText','Verbindung wird geprüft …');poll().finally(clock);crosses()};
 poll();crosses();fetchNews();
