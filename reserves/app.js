@@ -122,13 +122,18 @@ function heroMoney(number) {
 }
 function quoteGroups(q) {
   const p = q?.usedPrices, fx = q?.fx?.usdchf;
-  if (!p || !Number.isFinite(fx) || fx <= 0 || !['BTC','XAU','NVDA','LUNR','ASML','OERL'].every(k => Number.isFinite(p[k]) && p[k] > 0)) return null;
+  const updated = q?.basket?.version === 'ltn-basket-v3';
+  const keys = ['BTC','NVDA','LUNR','ASML','OERL'];
+  const u = updated ? Object.fromEntries(q.basket.items.map(i => [i.symbol,i.units]))
+                    : {BTC:0.0000175,XAU:0.00006809,NVDA:0.006,LUNR:0.026,ASML:0.0003,OERL:0.06};
+  if (updated && (q.basket.items.length !== keys.length || !keys.every(k => Number.isFinite(u[k]) && u[k] > 0))) return null;
+  if (!p || !Number.isFinite(fx) || fx <= 0 || !(updated ? keys : [...keys,'XAU']).every(k => Number.isFinite(p[k]) && p[k] > 0)) return null;
   const groups = [
-    {name:'LYNSAQ Basket', detail:'GRLA, LMX, SVSN, LPLA, ARCPET, ETKCAL, TUSS, KNI, PSFK', value:p.BTC * 0.0000175, color:'#ffaf3b'},
-    {name:'ST CMDTY Contracts', detail:'GOLD, SILVER, OIL, NGAS, PLD', value:p.XAU * 0.00006809, color:'#e4c77b'},
-    {name:'US-Basket', detail:'AAPL, GOOGL, MSFT, NVDA, AMZN, BRK.B, WMY, LLY, JPM, XOM, RHM', value:p.NVDA * 0.006 + p.LUNR * 0.026, color:'#6da9ff'},
-    {name:'EUR-Basket', detail:'ASML, SAP, SIE.DE, TTE, AIR.PA, NVO, TTE.DE', value:p.ASML * 0.0003, color:'#9e87ed'},
-    {name:'CHF-Basklet', detail:'ROG, NOVN, NESN, ABBN, CB, UBSG, CFR, GLEN', value:p.OERL * 0.06 / fx, color:'#70cbb7'}
+    {name:'LYNSAQ Basket', detail:'GRLA, LMX, SVSN, LPLA, ARCPET, ETKCAL, TUSS, KNI, PSFK', value:p.BTC * u.BTC, color:'#ffaf3b'},
+    {name:'ST CMDTY Contracts', detail:'GOLD, SILVER, OIL, NGAS, PLD', value:updated ? 0 : p.XAU * u.XAU, color:'#e4c77b'},
+    {name:'US-Basket', detail:'AAPL, GOOGL, MSFT, NVDA, AMZN, BRK.B, WMY, LLY, JPM, XOM, RHM', value:p.NVDA * u.NVDA + p.LUNR * u.LUNR, color:'#6da9ff'},
+    {name:'EUR-Basket', detail:'ASML, SAP, SIE.DE, TTE, AIR.PA, NVO, TTE.DE', value:p.ASML * u.ASML, color:'#9e87ed'},
+    {name:'CHF-Basklet', detail:'ROG, NOVN, NESN, ABBN, CB, UBSG, CFR, GLEN', value:p.OERL * u.OERL / fx, color:'#70cbb7'}
   ];
   const total = groups.reduce((sum,g) => sum+g.value,0);
   if (!Number.isFinite(q.nav) || q.nav <= 0 || !Number.isFinite(total) || Math.abs(total-q.nav) > 0.000002) return null;
