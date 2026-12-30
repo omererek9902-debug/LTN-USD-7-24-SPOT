@@ -295,7 +295,7 @@ footer{font-size:10px}
 <tbody id="rows"></tbody>
 </table>
 </section>
-<section class="panel wire"><h2>Market news <span id="newsLabel">Equities, FX & TUK5</span></h2><article id="tuk5Report" hidden style="line-height:1.48;border-left:3px solid var(--orange);background:rgba(255,170,45,.045)"></article><div id="news">Loading headlines…</div></section>
+<section class="panel wire"><h2>Market news <span id="newsLabel">Equities, FX & TUK5</span></h2><div id="news">Loading headlines…</div></section>
 </div>
 <footer><span>RTCB LIVE &nbsp; · &nbsp; LTN/USD</span><button id="info">Data &amp; methodology</button></footer>
 </main>
@@ -1317,36 +1317,58 @@ function renderMove(){
  if(Math.abs(pct)<1||moves.some(m=>Math.abs(m.t-p.t)<H)||moves.filter(m=>swissDay.format(m.t)===swissDay.format(p.t)).length>=2)return;
  moves.unshift({t:p.t,title:'LTN/USD '+sign(pct)+'% in one hour at '+fmt(p.v),label:'LTN'});moves=moves.slice(0,12);save('moves',moves);drawNews()
 }
-async function loadTuk5Close(){
+let lynesItems=[];
+function formatLynes(s){
+ if(!s||!['open','move','close','single'].includes(s.kind)||![s.asof,s.close,s.points,s.pct,s.move].every(Number.isFinite)||s.close<=0||s.asof>Date.now()+60000||Date.now()-s.asof>4*86400000||typeof s.mover!=='string')return null;
+ const value=n=>Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+ const delta=n=>(n<0?'−':n>0?'+':'')+value(n)+'%';
+ const date=new Date(s.asof).toLocaleString('en-GB',{timeZone:'America/Nuuk',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+ const label={open:'OPEN',move:'MARKET MOVE',close:'CLOSE',single:'SESSION'}[s.kind];
+ const opening=Number(date.split(' ').at(-1).replace(':',''))>915?'was first recorded at':'opened at';
+ const verb={open:opening,move:'reached',close:'closed at',single:'recorded one session print at'}[s.kind];
+ const change=' ('+delta(s.pct)+' vs '+(s.legacy?'prior archived close':'previous close')+').';
+ const movers=(s.crossed||[]).filter(x=>x&&typeof x.name==='string'&&Number.isFinite(x.pct)&&x.name!=='TUK5').map(x=>x.name+' '+delta(x.pct));
+ let title='The TUK5 '+verb+' '+value(s.close)+change;
+ if(s.kind==='move'&&movers.length)title+=' Major moves: '+movers.join(', ')+'.';
+ else if(s.move)title+=' Biggest mover: '+s.mover+' ('+delta(s.move)+').';
+ return {t:s.asof,label:'TUK5 · '+(s.kind==='open'&&opening!=='opened at'?'FIRST PRINT':label),local:date+' Lynes',title};
+}
+async function loadLynes(){
  try{
- const r=await fetch('./tuk5-close.json',{cache:'no-store',signal:AbortSignal.timeout(12000)});
- if(!r.ok)return;
- const s=await r.json(),box=$('tuk5Report');
- if(!s||!/^\d{4}-\d\d-\d\d$/.test(s.date)||![s.asof,s.close,s.points,s.pct,s.move].every(Number.isFinite)||s.close<=0||s.asof>Date.now()+60000||typeof s.mover!=='string'||s.date<(box.dataset.day||''))return;
- const fmtN=n=>Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
- const delta=n=>(n<0?'−':n>0?'+':'')+fmtN(n);
- const when=new Date(s.asof).toLocaleString('en-GB',{timeZone:'America/Nuuk',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
- const title=document.createElement('small'),label=document.createElement('b'),line=document.createElement('div'),m=document.createElement('div');
- label.textContent='TUK5 · CLOSE';
- title.append(label,when+' Nuuk');
- line.textContent='The TUK5 '+(s.points>0?'gained '+fmtN(s.points)+' points':s.points<0?'lost '+fmtN(s.points)+' points':'finished flat')+' ('+delta(s.pct)+'%) to close at '+fmtN(s.close)+'.';
- m.textContent=s.move===0?'No constituent moved by 0.01% or more.':s.mover+' was the biggest mover, '+(s.move>0?'up ':'down ')+fmtN(s.move)+'%.';
- box.replaceChildren(title,line,m);
- if(s.legacy){const note=document.createElement('small');note.textContent='Compared with the prior archived daily close.';box.append(note)}
- box.dataset.day=s.date;box.hidden=false;
+ const res=await fetch('./tuk5-close.json',{cache:'no-store',signal:AbortSignal.timeout(12000)});
+ if(!res.ok)return;
+ const data=await res.json();
+ lynesItems=(data.events||[{...data,kind:'close'}]).map(formatLynes).filter(Boolean).sort((a,b)=>b.t-a.t);
+ drawNews()
  }catch{}
 }
-loadTuk5Close();
-setInterval(()=>{if(!document.hidden)loadTuk5Close()},300000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadTuk5Close()});
+loadLynes();
+setInterval(()=>{if(!document.hidden)loadLynes()},300000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadLynes()});
+function interleaveLynes(items,updates){
+ const seen=new Set(),unique=items.filter(x=>!seen.has(x.title)&&seen.add(x.title));
+ const positions=unique.flatMap((x,i)=>x.url?[i]:[]);
+ if(positions.length<2)return unique;
+ const latest=updates.filter(s=>Date.now()-s.t<4*86400000);
+ if(!latest.length)return unique;
+ const day=latest[0].local.slice(0,6);
+ const todays=latest.filter(s=>s.local.slice(0,6)===day);
+ const start=Math.max(1,Math.floor(positions.length/2)-Math.floor(todays.length/2));
+ const out=unique.slice();
+ for(let i=todays.length-1;i>=0;i--){
+  const pos=positions[Math.min(positions.length-1,start+i)];
+  out.splice(pos,0,todays[i]);
+ }
+ return out;
+}
 function drawNews(){
  const n=$('news');n.replaceChildren();
  const items=[...news,...moves.filter(m=>Date.now()-m.t<D)].sort((a,b)=>b.t-a.t);
  const seen=new Set();
- for(const item of items){
+ for(const item of interleaveLynes(items,lynesItems)){
  if(seen.has(item.title))continue;seen.add(item.title);
  const a=document.createElement('article'),stamp=document.createElement('small'),cat=document.createElement('b'),head=document.createElement(item.url?'a':'div');
- cat.textContent=item.label;stamp.append(cat,document.createTextNode((Date.now()-item.t>=D?dayMonth.format(item.t)+' ':'')+hm.format(item.t)));
+ cat.textContent=item.label;stamp.append(cat,document.createTextNode(item.local||((Date.now()-item.t>=D?dayMonth.format(item.t)+' ':'')+hm.format(item.t))));
  head.textContent=item.title;if(item.url&&/^https:\/\//.test(item.url)){head.href=item.url;head.target='_blank';head.rel='noreferrer noopener'}
  a.append(stamp,head);n.append(a);
  }
