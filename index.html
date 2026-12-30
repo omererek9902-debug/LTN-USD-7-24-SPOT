@@ -295,7 +295,7 @@ footer{font-size:10px}
 <tbody id="rows"></tbody>
 </table>
 </section>
-<section class="panel wire"><h2>Market news <span id="newsLabel">Equities & FX</span></h2><div id="news">Loading headlines…</div></section>
+<section class="panel wire"><h2>Market news <span id="newsLabel">Equities, FX & TUK5</span></h2><article id="tuk5Report" hidden style="line-height:1.48;border-left:3px solid var(--orange);background:rgba(255,170,45,.045)"></article><div id="news">Loading headlines…</div></section>
 </div>
 <footer><span>RTCB LIVE &nbsp; · &nbsp; LTN/USD</span><button id="info">Data &amp; methodology</button></footer>
 </main>
@@ -1317,6 +1317,28 @@ function renderMove(){
  if(Math.abs(pct)<1||moves.some(m=>Math.abs(m.t-p.t)<H)||moves.filter(m=>swissDay.format(m.t)===swissDay.format(p.t)).length>=2)return;
  moves.unshift({t:p.t,title:'LTN/USD '+sign(pct)+'% in one hour at '+fmt(p.v),label:'LTN'});moves=moves.slice(0,12);save('moves',moves);drawNews()
 }
+async function loadTuk5Close(){
+ try{
+ const r=await fetch('./tuk5-close.json',{cache:'no-store',signal:AbortSignal.timeout(12000)});
+ if(!r.ok)return;
+ const s=await r.json(),box=$('tuk5Report');
+ if(!s||!/^\d{4}-\d\d-\d\d$/.test(s.date)||![s.asof,s.close,s.points,s.pct,s.move].every(Number.isFinite)||s.close<=0||s.asof>Date.now()+60000||typeof s.mover!=='string'||s.date<(box.dataset.day||''))return;
+ const fmtN=n=>Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+ const delta=n=>(n<0?'−':n>0?'+':'')+fmtN(n);
+ const when=new Date(s.asof).toLocaleString('en-GB',{timeZone:'America/Nuuk',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+ const title=document.createElement('small'),label=document.createElement('b'),line=document.createElement('div'),m=document.createElement('div');
+ label.textContent='TUK5 · CLOSE';
+ title.append(label,when+' Nuuk');
+ line.textContent='The TUK5 '+(s.points>0?'gained '+fmtN(s.points)+' points':s.points<0?'lost '+fmtN(s.points)+' points':'finished flat')+' ('+delta(s.pct)+'%) to close at '+fmtN(s.close)+'.';
+ m.textContent=s.move===0?'No constituent moved by 0.01% or more.':s.mover+' was the biggest mover, '+(s.move>0?'up ':'down ')+fmtN(s.move)+'%.';
+ box.replaceChildren(title,line,m);
+ if(s.legacy){const note=document.createElement('small');note.textContent='Compared with the prior archived daily close.';box.append(note)}
+ box.dataset.day=s.date;box.hidden=false;
+ }catch{}
+}
+loadTuk5Close();
+setInterval(()=>{if(!document.hidden)loadTuk5Close()},300000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadTuk5Close()});
 function drawNews(){
  const n=$('news');n.replaceChildren();
  const items=[...news,...moves.filter(m=>Date.now()-m.t<D)].sort((a,b)=>b.t-a.t);
