@@ -25,6 +25,19 @@
       "kind": "close",
       "crossed": [],
       "legacy": false
+    },
+    {
+      "date": "2026-12-31",
+      "asof": 1798715059049,
+      "previousAsOf": 1798653866758,
+      "close": 1315.36,
+      "points": 10.69,
+      "pct": 0.82,
+      "mover": "Gronlandsbanken",
+      "move": 1.7,
+      "kind": "open",
+      "crossed": [],
+      "legacy": false
     }
   ]
 }
