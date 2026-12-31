@@ -222,8 +222,46 @@ footer{font-size:10px}
 .marketTable :is(th,td):last-child{padding-right:7px}
 }
 
-.chart{--orange:#f7f9fc}
+.chart{--orange:#f7f9fc;container-type:inline-size}
 .chart .tools .active{color:#fff;background:#ffffff13}
+.chartTypes{display:flex;align-items:center;gap:inherit}
+.tools button{white-space:nowrap}
+#heikin,#rsi{width:auto;padding-inline:8px;font-size:12px;font-weight:600}
+#rsi.active{color:#d0baff;background:#af8cff24}
+#rsi svg{width:16px}
+.chart:has(#rsi.active) #live{bottom:calc(var(--study-height,0px) + 40px)}
+@container (max-width:615px){
+ .toolbar{padding-inline:6px}
+ nav,.tools{gap:0}
+ .tools button,nav button{padding:0 7px;width:auto;min-width:35px}
+ .tools i{margin:0 2px}
+ #rsi svg{display:none}
+}
+@container (max-width:460px){
+ .toolbar{display:grid;grid-template-columns:1fr auto auto;gap:0;padding:2px 7px 4px}
+ .tools{display:contents}
+ #ranges{grid-column:1;grid-row:1;justify-content:space-between;margin-right:8px}
+ #measure,#full{grid-row:1;width:42px}
+ #measure{grid-column:2}
+ #full{grid-column:3}
+ .tools i{display:none}
+ .chartTypes{grid-column:1;grid-row:2}
+ .chartTypes button{flex:1}
+ #heikin{flex:2}
+ #rsi{grid-column:2/4;grid-row:2}
+ #rsi svg{display:block}
+ #morePanel{top:46px}
+}
+@media(max-width:480px){
+ .chart{height:clamp(425px,55svh,550px)}
+ .chart:has(#rsi.active){height:clamp(485px,64svh,650px)}
+ .enlarged .chart:has(#rsi.active){height:auto}
+}
+@media(max-width:390px){
+ .chartBottom{padding-inline:6px;font-size:10px}
+ .zoom button{min-width:30px}
+ .chart:has(#heikin.active) #plotPair{display:none}
+}
 #pulsePoint{position:absolute;pointer-events:none;left:0;top:0;width:8px;height:8px;margin:-4px;border-radius:50%;background:currentColor;box-shadow:0 0 7px currentColor}
 #pulsePoint::before,#pulsePoint::after{content:"";position:absolute;inset:0;border-radius:50%}
 #pulsePoint::before{background:currentColor;animation:softBeat 1.85s ease-in-out infinite}
@@ -268,13 +306,18 @@ footer{font-size:10px}
 <button data-range="15M">15 min</button><button data-range="1H">1 hour</button><button data-range="6H">6 hours</button><button data-range="12H">12 hours</button><button data-range="3D">3 days</button><button data-range="1M">1 month</button><button data-range="YTD">YTD</button><button data-range="1Y">1 year</button><button data-range="5Y">5 years</button><button data-range="HIST">HIST</button><button id="custom">Custom…</button>
 </div>
 <div class="tools">
+<div class="chartTypes" role="group" aria-label="Chart type">
 <button id="line" data-i="line" title="Line chart" aria-label="Line chart"></button>
 <button id="candle" data-i="candle" title="Candlestick chart" aria-label="Candlestick chart"></button>
+<button id="heikin" title="Heikin Ashi chart" aria-label="Heikin Ashi">Heikin Ashi</button>
+</div>
+<i></i><button id="rsi" aria-label="RSI (14)" aria-controls="plot" title="Relative Strength Index · 14 periods · LTN/USD closes"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 4h16M2 16h16M2 12l4-5 4 6 4-6 4 3"/></svg>RSI</button>
 <i></i><button id="measure" data-i="ruler" title="Measure two points (M)" aria-label="Measure two points"></button>
 <button id="full" data-i="full" title="Expand chart (F)" aria-label="Expand chart"></button></div>
 </div>
 <div id="stage">
 <canvas id="plot" tabindex="0" aria-label="LTN / USD chart. Use arrow keys to pan, plus or minus to zoom and End to return to live."></canvas>
+<span id="rsiReadout" hidden></span>
 <span id="pulsePoint" aria-hidden="true" hidden></span>
 <button id="live" hidden>→ Live</button>
 <div id="hint" hidden></div>
@@ -611,8 +654,9 @@ function getViewport(start,end,wide,mobile){
  const desired=Math.max(span/(wide/(mobile?6:7)),Math.min(density*.9,H));
  const interval=span===H/4?30000:months?months*30.44*D:(steps.find(i=>i*60000>=desired)||43200)*60000;
  const bars=mode==='candle'?barsFor(rows,interval,start,months,span):null;
+ const studies=(rsiOn||mode==='heikin')&&rows.length?studyBars(rows,start,span,interval,months):[];
  const line=mode==='line'?compactLine(rows,start,span,wide):null;
- viewportCache={points,start,end,wide,mobile,mode,rows,hi,lo,months,interval,bars,line};
+ viewportCache={points,start,end,wide,mobile,mode,rows,hi,lo,months,interval,bars,line,studies};
  return viewportCache;
 }
 
@@ -969,7 +1013,8 @@ async function poll(){
 }
 const ranges={'15M':H/4,'1H':H,'3H':3*H,'6H':6*H,'12H':12*H,'1D':D,'3D':3*D,'1W':7*D,'1M':30*D,'1Y':365*D};
 const canvas=$('plot'),ctx=canvas.getContext('2d'),green='#26d7a0',red='#ff6073',grey='#929faf';
-let selected='1D',duration=D,end=0,follow=true,mode=read('mode','candle'),measuring=false,a=null,b=null,hover=null,pointer=null,frame=0,geometry=null,pinch=null,dragged=false;
+const chartModes=['line','candle','heikin'],RSI_PERIOD=14;
+let selected='1D',duration=D,end=0,follow=true,mode='line',rsiOn=false,measuring=false,a=null,b=null,hover=null,pointer=null,frame=0,geometry=null,pinch=null,dragged=false;
 const touches=new Map();
 function firstAfter(t){let l=0,r=points.length;while(l<r){let m=(l+r)>>1;if(points[m].t<t)l=m+1;else r=m}return l}
 const nearest=t=>{const n=firstAfter(t);return !n?points[0]:n===points.length||t-points[n-1].t<=points[n].t-t?points[n-1]:points[n]};
@@ -1005,9 +1050,19 @@ function zoom(f,ratio=.5,baseSpan=duration,baseEnd=end){
  setEnd(baseEnd+(span-baseSpan)*(1-ratio),span,true);hover=null;
 }
 function selectMode(k,persist=true){
+ if(!chartModes.includes(k))k='line';
  mode=k;if(persist)save('mode',k);
- for(const name of ['line','candle']){$(name).classList.toggle('active',k===name);$(name).setAttribute('aria-pressed',k===name)}
+ for(const name of chartModes){$(name).classList.toggle('active',k===name);$(name).setAttribute('aria-pressed',k===name)}
  clearGuide();plotFade();
+}
+function showRSI(on,persist=true){
+ rsiOn=on;viewportCache=null;
+ if(persist)save('rsi',on);
+ $('rsi').classList.toggle('active',on);
+ $('rsi').setAttribute('aria-pressed',on);
+ if(on)canvas.setAttribute('aria-describedby','rsiReadout');
+ else canvas.removeAttribute('aria-describedby');
+ redraw();
 }
 function updateSummary(rows,low,high){
  const first=rows[0],last=rows.at(-1),value=follow&&q&&last?.t===q.asOf?displayedPrice:last?.v;
@@ -1036,9 +1091,57 @@ function barsFor(rows,ms,start,months=0,span=0){
  const open=prev&&p.t-prev.t<=gapFor(prev,p,span)?prev.v:p.v;
  bar={t:bucket,o:open,c:p.v,h:Math.max(open,p.v),l:Math.min(open,p.v)};if(months)bar.center=(bucket+boundary)/2;bars.push(bar);
  }
- bar.c=p.v;bar.h=Math.max(p.v,bar.h);bar.l=Math.min(p.v,bar.l);prev=p;
+ bar.c=p.v;bar.closeTime=p.t;bar.h=Math.max(p.v,bar.h);bar.l=Math.min(p.v,bar.l);prev=p;
  }
  return bars;
+}
+function heikinBar(raw,open=(raw.o+raw.c)/2){
+ const close=(raw.o+raw.h+raw.l+raw.c)/4;
+ return {t:raw.t,center:raw.center,o:open,c:close,h:Math.max(raw.h,open,close),l:Math.min(raw.l,open,close)};
+}
+// Seed Wilder's averages with 14 changes. Only use original interval closes.
+function addRSI(bars,period=RSI_PERIOD){
+ let gain=0,loss=0;
+ for(let i=1;i<bars.length;i++){
+  const delta=bars[i].c-bars[i-1].c,up=Math.max(delta,0),down=Math.max(-delta,0);
+  if(i<=period){
+   gain+=up;loss+=down;
+   if(i<period)continue;
+   gain/=period;loss/=period;
+  }else{
+   gain=(gain*(period-1)+up)/period;
+   loss=(loss*(period-1)+down)/period;
+  }
+  bars[i].rsi=gain+loss===0?50:100*gain/(gain+loss);
+ }
+}
+function bucketAt(t,interval,months){
+ return months?monthStart(Math.floor(monthIndex(t)/months)*months):Math.floor(t/interval)*interval;
+}
+function studyBars(rows,start,span,interval,months){
+ // Warm up both recurrences before the left edge, including the first partial bar.
+ // Count populated buckets so a sparse archive still supplies enough closes.
+ const before=firstAfter(start),prior=[];
+ let bucket=bucketAt(start,interval,months),count=0;
+ // For multi-year views, barsFor already walks calendar boundaries efficiently.
+ for(let i=before-1;!months&&i>=0;i--){
+  const p=points[i];
+  if(span===H/4&&hourlySources.has(p.source))continue;
+  const t=bucketAt(p.t,interval,months);
+  if(t!==bucket&&++count>300)break;
+  bucket=t;prior.push(p);
+ }
+ const earlier=months?points.slice(0,before):prior.reverse();
+ const bars=barsFor(earlier.concat(rows),interval,start,months,span);
+ if(rsiOn)addRSI(bars);
+ if(mode==='heikin'){
+  let open;
+  for(const bar of bars){
+   bar.ha=heikinBar(bar,open);
+   open=(bar.ha.o+bar.ha.c)/2;
+  }
+ }
+ return bars.filter(bar=>bar.closeTime>=start);
 }
 const hourlySources=new Set(['supplied-monthly','modeled-hourly','simulated-hourly','simulated-transition','reconstructed-site']);
 // At 20 s polling cadence, leave missed updates blank on 15M.
@@ -1051,6 +1154,45 @@ function niceStep(raw){let p=10**Math.floor(Math.log10(raw));return [1,2,2.5,5,1
 function previewBar(bar,tick){
  if(!tick)return bar;
  return {...bar,c:tick.close,h:Math.max(bar.h,tick.high),l:Math.min(bar.l,tick.low)};
+}
+function drawRSI(studies,inspected,barX,X,left,right,divider,bottom,interval,label){
+ const color='#bf9cff',top=divider+(bottom-divider<85?20:27);
+ const Y=value=>top+(1-value/100)*(bottom-top-3);
+ const xAt=bar=>mode==='line'?X(bar.closeTime):barX(bar);
+ const value=(inspected||studies.at(-1))?.rsi;
+ const title='RSI ('+RSI_PERIOD+') · '+label;
+ const reading=Number.isFinite(value)?fmt(value,2):'—';
+ const waiting=!Number.isFinite(studies.at(-1)?.rsi);
+ put('rsiReadout',title+' · '+(waiting?'Waiting for 15 closes':reading));
+ ctx.save();
+ stroke(left,divider,right+6,divider,'#333b48');
+ const textY=divider+(top-divider)/2;
+ write(title,left+2,textY,'#b8c2d1');
+ write(reading,left+ctx.measureText(title).width+12,textY,color);
+ ctx.fillStyle='#ae8aff10';ctx.fillRect(left,Y(70),right-left,Y(30)-Y(70));
+ for(const level of [70,50,30]){
+  ctx.setLineDash(level===50?[2,5]:[5,4]);
+  stroke(left,Y(level),right+6,Y(level),level===50?'#393445':'#685783');
+  if(level!==50||bottom-top>82)write(String(level),canvas.clientWidth-10,Y(level),grey,'right');
+ }
+ ctx.setLineDash([]);
+ if(waiting)write('Waiting for 15 closes',(left+right)/2,Y(50),'#c1b7d3','center');
+ let prev;
+ for(const bar of studies){
+  if(!Number.isFinite(bar.rsi))continue;
+  const x=xAt(bar),y=Y(bar.rsi);
+  // Allow normal five-minute archive spacing on 15M. Leave longer holes open.
+  if(prev&&bar.t-prev.t<=(duration===H/4?330000:interval*1.5)){
+   stroke(xAt(prev),Y(prev.rsi),x,y,color,1.65);
+  }else dot(x,y,1.6,color);
+  prev=bar;
+ }
+ const focus=inspected||prev;
+ if(Number.isFinite(focus?.rsi)){
+  const x=xAt(focus),y=Y(focus.rsi);
+  dot(x,y,4.5,'#0a0e13');dot(x,y,3,color);
+ }
+ ctx.restore();
 }
 const pulse=$('pulsePoint');
 function paint(){
@@ -1068,13 +1210,17 @@ function paint(){
  if(selected==='5Y')duration=end-fiveYearStart(end);
  if(selected==='YTD')duration=Math.max(1,end-new Date(new Date(end).getFullYear(),0,1).getTime());
  const start=end-duration;
- const left=mobile?10:18,right=w-(mobile?65:77),bottom=h-32,top=12,wide=right-left;
+ const axisBottom=h-32;
+ const studyHeight=rsiOn?Math.min(clamp(Math.round(axisBottom*.28),88,165),Math.floor(axisBottom*.45)):0;
+ const left=mobile?10:18,right=w-(mobile?65:77),bottom=axisBottom-studyHeight,top=12,wide=right-left;
+ if(!follow)$('stage').style.setProperty('--study-height',studyHeight+'px');
  const X=t=>left+wide*(t-start)/duration;
  const view=getViewport(start,end,wide,mobile);
- const {rows,months,interval}=view;
+ const {rows,months,interval,studies}=view;
+ const barX=bar=>clamp(X(bar.center??(bar.t+interval/2)),left,right);
  const visual=smooth?rows.concat(displayTrail):rows;
  const line=smooth&&mode==='line'?compactLine(visual,start,duration,wide):view.line;
- const bars=smooth&&mode==='candle'?barsFor(visual,interval,start,0,duration):view.bars;
+ let bars=smooth&&mode==='candle'?barsFor(visual,interval,start,0,duration):view.bars;
  let {lo,hi}=view;
  const last=rows.at(-1);
  const tick=follow&&activeTick&&last?.t===activeTick.t?activeTick:null;
@@ -1090,13 +1236,21 @@ function paint(){
  const trace=updateSummary(rows,smooth?view.lo?.v:lo?.v,smooth?view.hi?.v:hi?.v);
  pulse.style.color=trace;
  $('tip').hidden=true;
- if(!lo){pulse.hidden=true;geometry={left,wide,start,end};$('hint').hidden=true;write('No observations in this window',w/2,h/2,grey,'center');return}
- const range=Math.max(.0012,hi.v-lo.v),center=(hi.v+lo.v)/2,high=center+.62*range,low=center-.62*range;
+ if(!lo){pulse.hidden=true;geometry={left,wide,start,end};$('hint').hidden=true;put('rsiReadout','No observations in this window');write('No observations in this window',w/2,h/2,grey,'center');return}
+ let chartHi=hi.v,chartLo=lo.v;
+ if(mode==='heikin'){
+  bars=studies.map(bar=>bar.ha);
+  // Preview only the open candle. Never feed simulated ticks back into the studies.
+  if(tick)bars[bars.length-1]=heikinBar(previewBar(studies.at(-1),tick),bars.at(-1).o);
+  for(const bar of bars){chartHi=Math.max(chartHi,bar.h);chartLo=Math.min(chartLo,bar.l)}
+ }
+ const range=Math.max(.0012,chartHi-chartLo),center=(chartHi+chartLo)/2,high=center+.62*range,low=center-.62*range;
  const Y=v=>bottom-(v-low)/(high-low)*(bottom-top);
- geometry={start,end,X,Y,left,right,wide,top,bottom};
+ geometry={start,end,X,Y,left,right,wide,top,bottom,barX,studies};
  const marker=tick?.close??last.v;
  const markerY=clamp(Y(marker),top,bottom);
- put('interval',smooth?(mode==='line'?'Line · SIM':elapsed(interval)+' · SIM'):mode==='line'?'Line':months?months+' mo':elapsed(interval));
+ const barLabel=months?months+' mo':interval<60000?'30s':elapsed(interval);
+ put('interval',(mode==='line'?'Line':(mode==='heikin'?'HA · ':'')+barLabel)+(smooth?' · SIM':''));
  const ystep=niceStep(Math.max(.0001,(high-low)/Math.max(2,Math.floor((bottom-top)/44))));
  for(let v=Math.ceil(low/ystep)*ystep;v<=high;v+=ystep){
  const y=Math.round(Y(v))+.5;stroke(left,y,right+6,y,'#202730');
@@ -1111,7 +1265,7 @@ function paint(){
  for(const [t,label] of ticks){
  const x=X(t),width=ctx.measureText(label).width,tx=clamp(x,width/2+7,right+8-width/2);
  if(prior+width/2+8>tx||label===lastLabel)continue;
- stroke(Math.round(x)+.5,top,Math.round(x)+.5,bottom,'#192028');write(label,tx,h-14,grey,'center');prior=tx+width/2;lastLabel=label;
+ stroke(Math.round(x)+.5,top,Math.round(x)+.5,axisBottom,'#192028');write(label,tx,h-14,grey,'center');prior=tx+width/2;lastLabel=label;
  }
  ctx.save();ctx.beginPath();ctx.rect(left-4,top-3,wide+9,bottom-top+6);ctx.clip();
  ctx.setLineDash([3,4]);stroke(left,markerY,right+5,markerY,trace+'58');ctx.setLineDash([]);
@@ -1134,8 +1288,8 @@ function paint(){
  }else{
  const width=clamp(interval/duration*wide*.72,1.4,mobile?13:17);
  for(const sourceBar of bars){
- const bar=!smooth&&sourceBar===bars.at(-1)?previewBar(sourceBar,tick):sourceBar;
- const x=clamp(X(bar.center??(bar.t+interval/2)),left,right),color=bar.c>bar.o?green:bar.c<bar.o?red:'#94a4b9';
+ const bar=mode==='candle'&&!smooth&&sourceBar===bars.at(-1)?previewBar(sourceBar,tick):sourceBar;
+ const x=barX(bar),color=bar.c>bar.o?green:bar.c<bar.o?red:'#94a4b9';
  stroke(x,Y(bar.l),x,Y(bar.h),color,1.1);ctx.fillStyle=color;ctx.fillRect(x-width/2,Math.min(Y(bar.o),Y(bar.c)),width,Math.max(1.6,Math.abs(Y(bar.c)-Y(bar.o))));
  }
  }
@@ -1145,10 +1299,14 @@ function paint(){
  if(Math.abs(yy-markerY)<15&&tx>right-44)return;
  write(fmt(p.v,selected==='HIST'&&dir<0?2:4),tx,yy,'#b1bdcc','center');
  };
- if(hi.v-lo.v>.0004&&h>210){mark(smooth?view.hi:hi,-1);mark(smooth?view.lo:lo,1)}
+ if(hi.v-lo.v>.0004&&bottom>178){mark(smooth?view.hi:hi,-1);mark(smooth?view.lo:lo,1)}
  ctx.fillStyle=trace;ctx.beginPath();ctx.roundRect(right+10,markerY-10,w-right-14,20,4);ctx.fill();
  ctx.save();ctx.font='600 '+(mobile?'10':'12')+'px '+getComputedStyle(document.body).getPropertyValue('--mono');write(fmt(marker),right+(w-right)/2+3,markerY+.5,'#0c1016','center');ctx.restore();
  const cursor=measuring?b||hover:hover;
+ const inView=cursor&&cursor.t>=start&&cursor.t<=end;
+ const bucket=inView?bucketAt(cursor.t,interval,months):null;
+ const study=inView?studies.find(bar=>bar.t===bucket):null;
+ if(rsiOn)drawRSI(studies,study,barX,X,left,right,bottom+12,axisBottom,interval,barLabel);
  $('hint').hidden=!measuring;
  if(measuring){
  put('hint',a?'Select end point':'Select start point');
@@ -1160,14 +1318,17 @@ function paint(){
  put('hint',sign((final.v/first.v-1)*100,3)+'%  ·  '+sign(final.v-first.v,4)+'  ·  '+elapsed(Math.abs(final.t-first.t)));
  }if(a)dot(X(a.t),Y(a.v),4,trace);
  }
- if(cursor&&cursor.t>=start&&cursor.t<=end){
+ if(inView){
  const inspected=!smooth&&tick&&!measuring&&cursor.t===last.t?tick.close:cursor.v;
- const x=X(cursor.t),y=Y(inspected);
- ctx.setLineDash([3,3]);stroke(x,top,x,bottom,'#8f9fb7');stroke(left,y,right,y,'#627185');ctx.setLineDash([]);
+ const ha=!measuring&&mode==='heikin'?bars.find(bar=>bar.t===bucket):null;
+ const x=study&&!measuring&&mode!=='line'?barX(study):X(cursor.t),y=Y(ha?ha.c:inspected);
+ ctx.setLineDash([3,3]);stroke(x,top,x,axisBottom,'#8f9fb7');stroke(left,y,right,y,'#627185');ctx.setLineDash([]);
  dot(x,y,5,'#0a0e13');dot(x,y,3.3,trace);
  if(!measuring){
  const tip=$('tip');tip.hidden=false;
  tip.innerHTML=(duration<=D?hm.format(cursor.t):fullDate.format(cursor.t))+'<br><b>LTN/USD &nbsp;'+fmt(inspected)+'</b>';
+ if(ha)tip.innerHTML+='<br>HA close &nbsp;'+fmt(ha.c);
+ if(rsiOn)tip.innerHTML+='<br><span style="color:#c9afff">RSI (14) &nbsp;'+fmt(study?.rsi,2)+'</span>';
  tip.style.left=clamp(x+tip.offsetWidth+20>w?x-14-tip.offsetWidth:x+14,4,w-tip.offsetWidth-4)+'px';tip.style.top=clamp(y-62,5,bottom-tip.offsetHeight)+'px';
  }
  }
@@ -1182,7 +1343,15 @@ function expand(){
 }
 function relative(e){return e.clientX-canvas.getBoundingClientRect().left}
 const ratio=x=>clamp((x-geometry.left)/geometry.wide,0,1);
-const locate=x=>nearest(geometry.start+ratio(x)*(geometry.end-geometry.start));
+function locate(x){
+ if(!measuring&&mode!=='line'&&geometry.studies?.length){
+  // Snap to the same candle center and close in both panels.
+  const distance=bar=>Math.abs(geometry.barX(bar)-x);
+  const bar=geometry.studies.reduce((best,next)=>distance(next)<distance(best)?next:best);
+  return {t:bar.closeTime,v:bar.c};
+ }
+ return nearest(geometry.start+ratio(x)*(geometry.end-geometry.start));
+}
 canvas.addEventListener('wheel',e=>{
  if(!geometry)return;
  e.preventDefault();hover=null;
@@ -1226,7 +1395,8 @@ canvas.onpointerleave=e=>{if(!pointer&&e.pointerType==='mouse'){hover=null;redra
 canvas.ondblclick=()=>{if(!measuring)setRange(selected||'3H')};
 $('more').onclick=()=>menu($('morePanel').hidden);
 all('[data-range]').forEach(btn=>btn.onclick=()=>setRange(btn.dataset.range));
-$('line').onclick=()=>selectMode('line');$('candle').onclick=()=>selectMode('candle');
+for(const name of chartModes)$(name).onclick=()=>selectMode(name);
+$('rsi').onclick=()=>showRSI(!rsiOn);
 $('measure').onclick=()=>toggleMeasure();$('full').onclick=expand;
 $('reset').onclick=()=>setRange(selected||'3H');
 $('plus').onclick=()=>zoom(.7,follow?1:.5);$('minus').onclick=()=>zoom(1.43,follow?1:.5);
@@ -1291,7 +1461,9 @@ function download(name,data){
 function archive(){
  const last=history.at(-1)?.t,tail=last&&Date.now()-last>11*60000?[[last,Date.now()]]:[],issues=gaps.concat(tail);
  modal('Data & archive','<p>RTCB LIVE · '+Intl.DateTimeFormat().resolvedOptions().timeZone+'</p>'+row('Worker observations',recorded.size.toLocaleString('en-US'))+row('Local samples',samples.size)+row('Last archive sync',lastArchiveSync?fullDate.format(lastArchiveSync):'—')+row('Gaps over 11 minutes',issues.length)+issues.slice(-3).map(([a,b])=>row(dayMonth.format(a)+' '+hm.format(a)+' → '+hm.format(b),elapsed(b-a))).join('')+
- '<p style="margin-top:14px">Jan 2013 – Aug 2024 · 140 supplied monthly rates at midnight in Zürich on the first of each month. Hourly values between them are modeled. The pre-Worker series from Aug 2024 includes simulated and estimated prices. Candles use the previous close as the open when contiguous.</p><p>Bank assignments, trades, order sizes and small spot movements are simulated. Bank names do not indicate actual participation. Weekend OTC mode uses Zurich time and halves displayed quantities. In 15M, dots mark recorded quotes. Only the current quote has simulated ticks (SIM), discarded on the next quote or reload. In 15M line mode, straight lines connect recorded quotes up to 5 min 30 s apart. No intermediate prices are recorded. Longer gaps are left blank. Measurements use recorded prices. Alerts use the underlying quotes. The New York session follows the feed. Cross rates use market or reference prices.</p><button id="export" class="primary">Export history · JSON</button><button id="import">Import history</button><input id="file" type="file" accept=".json,.csv" hidden><button id="copy">Save terminal · HTML</button><p id="importState"></p>');
+ '<p style="margin-top:14px">Jan 2013 – Aug 2024 · 140 supplied monthly rates at midnight in Zürich on the first of each month. Hourly values between them are modeled. The pre-Worker series from Aug 2024 includes simulated and estimated prices. Candles use the previous close as the open when contiguous.</p>'+
+ '<p>Heikin Ashi smooths the candles. The price marker and measurements still use LTN/USD. RSI uses Wilder’s 14-period smoothing on the underlying interval closes in all three views. It excludes simulated ticks between quotes. The interval adjusts with zoom and chart width. The dashed guides mark 30 and 70.</p>'+
+ '<p>Bank assignments, trades, order sizes and small spot movements are simulated. Bank names do not indicate actual participation. Weekend OTC mode uses Zurich time and halves displayed quantities. In 15M, dots mark recorded quotes. Only the current quote has simulated ticks (SIM), discarded on the next quote or reload. In 15M line mode, straight lines connect recorded quotes up to 5 min 30 s apart. No intermediate prices are recorded. Longer gaps are left blank. Measurements use recorded prices. Alerts use the underlying quotes. The New York session follows the feed. Cross rates use market or reference prices.</p><button id="export" class="primary">Export history · JSON</button><button id="import">Import history</button><input id="file" type="file" accept=".json,.csv" hidden><button id="copy">Save terminal · HTML</button><p id="importState"></p>');
  $('export').onclick=()=>download('ltn-usd-history.json',JSON.stringify({version:3,monthly:monthlyAnchors.map(([t,v])=>({t,v})),monthlyZone:'Europe/Zurich',points:history,samples:[...samples.values()],estimates:readData('suppliedGapHistory')}));
  $('copy').onclick=async()=>{try{const r=await fetch(location.href);if(!r.ok)throw Error();download('LTN-USD.html',await r.text())}catch{put('importState','Use Save Page in your browser.')}};
  $('import').onclick=()=>$('file').click();$('file').onchange=async e=>{
@@ -1390,7 +1562,8 @@ absorb(readData('suppliedWorkerHistory'));absorb(seed.points);rebuild();
 for(const p of seed.samples)if(safePoint(p))samples.set(p.t,p);
 if(accept(seed.q))samples.set(q.asOf,{t:q.asOf,v:q.nav});
 joined();drawNews();clock();
-selectMode('line',false);
+selectMode(read('mode','line'),false);
+showRSI(read('rsi',false)===true,false);
 setRange('1D');
 restoreBrowserArchive().catch(()=>{});
 $('retry').onclick=()=>{put('statusText','Verbindung wird geprüft …');poll().finally(clock);crosses()};
