@@ -876,6 +876,9 @@ function accept(row){
  const sum=items.reduce((v,i)=>v+usdValue(i,row),0);
  if(!Number.isFinite(sum)||Math.abs(sum-row.nav)>.000002||q&&!(next&&q.basket.version==='ltn-basket-v2')&&items.some(i=>q.basket.items.find(old=>old.symbol===i.symbol)?.units!==i.units))return false;
  const previous=q;q=row;drift=0;displayTrail.length=0;
+ // Start weekday trading from the first feed price, without carrying over
+ // the cached demo trade or treating the switch as a volatility shock.
+ if(previous&&!onlineQuote)weekdayBook.reset();
  if(row.usedPrices.XAU>0)xauCrossReference={price:row.usedPrices.XAU,source:row.sources.XAU};
  checkAlerts(previous,row);drawBasket();clock();driftTick(true);return true;
 }
