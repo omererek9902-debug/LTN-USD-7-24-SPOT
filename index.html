@@ -63,8 +63,8 @@ header{background:#0b0e12;border-bottom:1px solid var(--line)}
 h1{font-size:14px;letter-spacing:.3px}
 h1 span{color:#647182}
 h1 small{vertical-align:2px;margin-left:3px}
-#spot{font:650 clamp(34px,3.2vw,51px)/1.04 var(--sans);letter-spacing:-1.8px;margin-top:5px;color:#fff}
-[data-theme=light] #spot{color:#000}
+#spot{font:650 clamp(34px,3.2vw,51px)/1.04 var(--sans);letter-spacing:-1.8px;margin-top:5px;--spot-ink:#fff;color:var(--spot-ink)}
+[data-theme=light] #spot{--spot-ink:#000}
 .delta{align-self:end;padding-bottom:2px;line-height:1.33;white-space:nowrap;font-family:var(--mono);font-size:13px}
 #percent{font:650 clamp(22px,1.9vw,30px) var(--sans);letter-spacing:-.5px}
 .delta small,#position{color:var(--mute);font:500 11px var(--mono)}
@@ -911,7 +911,7 @@ function rememberDisplay(t,v){
 }
 const TICK_MS=250;
 const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
-let activeTick=null;
+let activeTick=null,priceFlash=null;
 function nextDisplayDrift(previous,randomValue){
  return clamp(previous*.96+(randomValue-.5)*.00006,-.0003,.0003);
 }
@@ -931,7 +931,14 @@ function driftTick(force=false){
  activeTick=active?liveTick(activeTick,q,displayedPrice):null;
  if(active&&!force&&!document.hidden)rememberDisplay(stamp,displayedPrice);
  const changed=fmt(old)!==fmt(displayedPrice);
- if(follow&&(force||changed))put('spot',fmt(displayedPrice));
+ if(follow&&(force||changed)){
+  put('spot',fmt(displayedPrice));
+  if(old&&changed&&active&&!motionPreference.matches){
+   const color=displayedPrice>old?'var(--green)':'var(--red)';
+   priceFlash?.cancel();
+   priceFlash=$('spot').animate([{color},{color,offset:.25},{color:'var(--spot-ink)'}],{duration:215,easing:'ease-out'});
+  }
+ }
  // Book quantities also move on ticks where the four-decimal mid rounds to the same value.
  book(active);
  if(force||changed||!active)renderCrossQuotes();
@@ -1294,6 +1301,7 @@ function setIndicator(key,on,persist=true){
  redraw();
 }
 function updateSummary(rows,low,high){
+ if(!follow&&priceFlash){priceFlash.cancel();priceFlash=null}
  const first=rows[0],last=rows.at(-1),value=follow&&q&&last?.t===q.asOf?displayedPrice:last?.v;
  put('lo',fmt(low));put('hi',fmt(high,selected==='HIST'?2:4));
  put('spotTag',follow?(connected()?'SPOT':onlineQuote?'LAST':'DEMO'):'HISTORY');put('spot',follow&&q?fmt(displayedPrice):fmt(value));
