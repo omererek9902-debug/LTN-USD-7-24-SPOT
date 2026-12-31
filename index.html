@@ -1,7 +1,31 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#080b10"><title>RTCB LIVE · LTN/USD</title>
+<meta id="themeColor" name="theme-color" content="#080b10"><title>RTCB LIVE · LTN/USD</title>
+<script id="appearanceBoot">
+'use strict';
+// Set the background before the first paint, even if the archive takes time to load.
+const swissHour=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',hourCycle:'h23',timeZone:'Europe/Zurich'});
+const themeLabels={auto:'Auto',light:'Light',dark:'Dark'};
+function storedTheme(){
+ try{
+  const value=JSON.parse(localStorage.getItem('rtcb.live.theme'));
+  if(value==='light'||value==='dark')return value;
+ }catch{}
+ return 'auto';
+}
+function themeAt(choice,now){
+ if(choice!=='auto')return choice;
+ const hour=Number(swissHour.format(now));
+ return hour>=5&&hour<17?'light':'dark';
+}
+function applyTheme(name){
+ document.documentElement.dataset.theme=name;
+ document.getElementById('themeColor').content=name==='light'?'#ffffff':'#080b10';
+}
+let themeChoice=storedTheme();
+applyTheme(themeAt(themeChoice,Date.now()));
+</script>
 <link rel="icon" href="data:,"><style>:root{color-scheme:dark;--bg:#07090c;--panel:#0e1217;--line:#252b33;--mute:#94a0b0;--white:#eef3f9;--orange:#ffac36;--green:#27d7a0;--red:#ff6474;--mono:'SFMono-Regular',Consolas,'Liberation Mono',monospace;--sans:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif}
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--white);margin:0;font:14px var(--sans);font-variant-numeric:tabular-nums;-webkit-text-size-adjust:100%;padding-bottom:env(safe-area-inset-bottom)}
@@ -322,6 +346,70 @@ footer{font-size:10px}
 .deal time{color:var(--mute)}
 .deal b{font:600 clamp(9px,2.9cqw,12px) var(--sans);white-space:nowrap}
 @container(max-width:325px){.bookrow,.deal,.dealTitle{padding-left:7px;padding-right:7px}.bookrow span:last-child,.deal b{font-size:9px}}
+/* Appearance selector and daytime surfaces. */
+#themeButton{font-size:12px;gap:6px;padding:0 8px}
+#themeIcon,#themeMenu [data-i]{display:flex}
+#themeButton .chev{width:13px;height:13px}
+#themeButton[aria-expanded=true] .chev{transform:rotate(180deg)}
+#themeButton[aria-expanded=true],#themeMenu button.active{background:#242d38;color:#fff}
+#themeMenu{width:237px;z-index:30}
+#themeMenu button{display:flex;width:100%;min-height:43px;justify-content:flex-start;gap:11px;text-align:left;font-size:13px;padding:7px 10px}
+#themeMenu small{white-space:nowrap}
+@media(min-width:701px) and (max-width:1180px){.terminal{display:none}}
+@media(min-width:701px) and (max-width:920px){
+ #themeName,#themeButton .chev{display:none}
+ .topActions button{padding-inline:7px}
+ .topActions{gap:0}
+ .clocks{gap:9px}
+}
+@media(max-width:500px){
+ #themeName,#themeButton .chev{display:none}
+ .topActions{gap:0}
+ #themeButton{padding-inline:6px}
+}
+@media(max-width:395px){
+ .topActions>button,#themeButton{min-width:34px;padding-inline:6px}
+ #feed{font-size:10px}
+}
+@media(max-width:335px){
+ .topActions>button,#themeButton{min-width:31px;padding-inline:5px}
+ .brand{font-size:15px}
+}
+:root[data-theme=light]{
+ color-scheme:light;--bg:#f1f4f8;--panel:#fff;--line:#dbe2ea;--mute:#53657a;--white:#142338;--orange:#ab5000;--green:#007653;--red:#c52e44;
+}
+[data-theme=light] header{background:#fff}
+[data-theme=light] .terminal,[data-theme=light] .tools i{border-color:var(--line)}
+[data-theme=light] #bell.on:after{border-color:#fff}
+[data-theme=light] :is(.clocks small,h1 small){background:#fff0d9}
+[data-theme=light] .rail{background:#dde4ed}
+[data-theme=light] button{color:#425469}
+[data-theme=light] button:hover,[data-theme=light] button:active,[data-theme=light] button[aria-expanded=true]{background:#edf2f8;color:#142338}
+[data-theme=light] button.primary{background:var(--orange);color:white}
+[data-theme=light] .chart{background:#fff;--orange:#192d46;--ema:#1166cd;--vwap:#8140c3;--draw:#007b92;--rsi:#b78a00}
+[data-theme=light] nav button.active,[data-theme=light] #morePanel button.active{color:#fff;background:#192d46}
+[data-theme=light] :is(.toolMenu,#morePanel,#tip,#hint,#live,dialog,#toast){color:#142338;background:#fff;border-color:#ccd6e2;box-shadow:0 8px 26px #1c334b20,0 1px 5px #1c334b0a}
+[data-theme=light] :is(.tools .picker,.toolMenu button,.chartBottom b){color:#283b51}
+[data-theme=light] :is(#themeButton[aria-expanded=true],#themeMenu button.active,.tools .active,.tools .picker[aria-expanded=true]){color:#132a44;background:#e4edf7}
+[data-theme=light] .toolMenu button.active::after{color:#174c89}
+[data-theme=light] .toolMenu small{color:var(--mute)}
+[data-theme=light] #studyCount{color:white;background:#2c4664}
+[data-theme=light] #drawBar{background:#f1fafc;border-color:#cfe6ed}
+[data-theme=light] #drawDone,[data-theme=light] .chart .tools #draw.active{background:#dbf3f8;color:#00677b}
+[data-theme=light] #asks{--tint:#e12b4818}
+[data-theme=light] #bids{--tint:#06a5751b}
+[data-theme=light] .bookrow:not(.bookhead) span+span{color:#2c3e52}
+[data-theme=light] .mid{background:#edf2f8}
+[data-theme=light] .cross,[data-theme=light] .marketTable :is(th,td){border-color:var(--line)}
+[data-theme=light] .cross svg{color:#516986}
+[data-theme=light] :is([data-fx-status],[data-cross-source],article small,footer,p,label){color:var(--mute)}
+[data-theme=light] :is(.marketTable tbody th,article a,article div,.titleRow){color:#22364d}
+[data-theme=light] article a:hover{color:var(--orange)}
+[data-theme=light] #news{scrollbar-color:#b4c1d1 transparent}
+[data-theme=light] .dialogTitle{background:#fff}
+[data-theme=light] dialog::backdrop{background:#24334555}
+[data-theme=light] input{background:#f8fafc;border-color:#c0ccda}
+[data-theme=light] #tip{--rsi:#866300}
 </style></head>
 <body>
 <header><div class="top">
@@ -330,7 +418,16 @@ footer{font-size:10px}
 <div class="clocks"><span>New York <b id="ny"></b> <small id="session"></small></span><span>Zürich <b id="zh"></b></span><span>Tokyo <b id="ty"></b></span></div>
 <div class="topActions"><span id="feed" class="muted">—/5 Feeds LIVE</span>
 <button id="bell" title="Price alerts" aria-label="Price alerts" data-i="bell"></button>
-<button id="data" title="Data & archive" aria-label="Data and archive" data-i="archive"></button></div>
+<button id="data" title="Data & archive" aria-label="Data and archive" data-i="archive"></button>
+<div class="toolGroup themeGroup">
+<button id="themeButton" aria-controls="themeMenu" aria-expanded="false" aria-label="Appearance" title="Appearance"><span id="themeIcon" aria-hidden="true"></span><span id="themeName">Auto</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
+<div id="themeMenu" class="toolMenu" role="group" aria-label="Appearance" hidden>
+<button id="theme-auto"><span data-i="auto"></span><span>Auto<small>Light 05:00–17:00 · Zürich</small></span></button>
+<button id="theme-light"><span data-i="sun"></span>Light</button>
+<button id="theme-dark"><span data-i="moon"></span>Dark</button>
+</div>
+</div>
+</div>
 </div></header>
 <main><div id="connection" style="padding:7px 0;color:var(--orange);font-size:13px"><span id="statusText">Verbindung wird geprüft …</span> <button id="retry">Neu verbinden</button></div>
 <section class="quote panel">
@@ -636,7 +733,6 @@ function prependModel(model,stored){
 }
 
 // Align multi-year ticks and candles to the start of each Swiss month, including DST.
-const swissHour=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',hourCycle:'h23',timeZone:'Europe/Zurich'});
 const monthCache=new Map();
 function monthStart(index){
  if(!monthCache.has(index)){
@@ -724,6 +820,10 @@ const $=id=>document.getElementById(id),all=s=>[...document.querySelectorAll(s)]
 const H=3600000,D=24*H,fmt=(v,n=4)=>Number.isFinite(v)?v.toFixed(n):'—',sign=(v,n=2)=>(v>0?'+':'')+fmt(v,n),tone=v=>v>0?'up':v<0?'down':'muted',clamp=(v,l,h)=>Math.min(h,Math.max(l,v));
 const read=(k,def)=>{try{return JSON.parse(localStorage.getItem('rtcb.live.'+k))??def}catch{return def}},save=(k,v)=>{try{localStorage.setItem('rtcb.live.'+k,JSON.stringify(v))}catch{}};
 const iconPaths={
+ sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0 M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42m0-14.14-1.42 1.42m-11.3 11.3-1.42 1.42',
+ moon:'M20.8 13.2A9 9 0 0 1 10.8 3.2a9 9 0 1 0 10 10z',
+ auto:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 6v6l4 2',
+
  heikin:'M4 12v8m-2-8h4v6H2z M12 7v10m-2-10h4v7h-4z M20 2v10m-2-8h4v6h-4z',
  trend:'M6 18 18 6 M6.5 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0 M21.5 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
  undo:'M9 5 4 10l5 5 M5 10h10a5 5 0 0 1 0 10h-3',
@@ -789,7 +889,7 @@ function hasQuoteFeed(row,item){
  return /^(okx|coinbase|yahoo|coingecko|finnhub|binance_fapi|(?:binance|hyperliquid|okx|kucoin|bingx)_perp)$/.test(source);
 }
 function clock(){
- const now=Date.now();for(const [id,f] of Object.entries(times))put(id,f.format(now));
+ const now=Date.now();syncAppearance(now);for(const [id,f] of Object.entries(times))put(id,f.format(now));
  const fresh=connected();
  $('connection').hidden=!!fresh;
  if(!fresh)put('statusText',(onlineQuote?'Feed unterbrochen · Letzter Kurs vom ':'Demo · Simulation am gespeicherten Kurs vom ')+(q?new Date(q.asOf).toLocaleString('de-CH'):'–'));
@@ -1077,11 +1177,62 @@ async function poll(){
  }catch{clock()}finally{quoteBusy=false}
 }
 const ranges={'15M':H/4,'1H':H,'3H':3*H,'6H':6*H,'12H':12*H,'1D':D,'3D':3*D,'1W':7*D,'1M':30*D,'1Y':365*D};
-const canvas=$('plot'),ctx=canvas.getContext('2d'),green='#26d7a0',red='#ff6073',grey='#929faf';
+const canvas=$('plot'),ctx=canvas.getContext('2d');
 const chartModes=['line','candle','heikin'],RSI_PERIOD=14;
 let emaOn=false,vwapOn=false;
 let selected='1D',duration=D,end=0,follow=true,mode='line',rsiOn=false,measuring=false,a=null,b=null,hover=null,pointer=null,frame=0,geometry=null,pinch=null,dragged=false;
 const touches=new Map();
+const chartPalettes={
+ dark:{
+  green:'#26d7a0',red:'#ff6073',neutral:'#ffffff',grey:'#929faf',plot:'#0a0e13',marker:'#0c1016',
+  grid:'#202730',vertical:'#192028',extreme:'#b1bdcc',flat:'#94a4b9',crossX:'#8f9fb7',crossY:'#627185',
+  divider:'#333b48',label:'#b8c2d1',rsi:'#ffdc49',rsiText:'#ffdc49',band:'#ffdc490c',mid:'#47432e',limit:'#796b38',waiting:'#e8dba2',
+  ema:'#469fff',vwap:'#c39cff',draw:'#63dcf4',selected:'#eaffff',edge:'#07131f9c'
+ },
+ light:{
+  green:'#008361',red:'#ce324c',neutral:'#263b54',grey:'#52657a',plot:'#ffffff',marker:'#ffffff',
+  grid:'#dfe6ee',vertical:'#edf1f6',extreme:'#42566d',flat:'#72869b',crossX:'#8596a7',crossY:'#7f91a4',
+  divider:'#ced8e3',label:'#43566d',rsi:'#b78a00',rsiText:'#866300',band:'#ffda3714',mid:'#dbd2ab',limit:'#af9343',waiting:'#805e00',
+  ema:'#1166cd',vwap:'#8140c3',draw:'#007b92',selected:'#043950',edge:'#ffffffb0'
+ }
+};
+let ink=chartPalettes[document.documentElement.dataset.theme];
+function syncAppearance(now=Date.now(),force=false){
+ const name=themeAt(themeChoice,now);
+ if(!force&&ink===chartPalettes[name])return;
+ applyTheme(name);
+ ink=chartPalettes[name];
+ $('themeIcon').innerHTML=icon(name==='light'?'sun':'moon');
+ put('themeName',themeLabels[themeChoice]);
+ const hint='Appearance · '+themeLabels[themeChoice]+(themeChoice==='auto'?' ('+themeLabels[name]+', Zürich)':'');
+ $('themeButton').title=hint;
+ $('themeButton').setAttribute('aria-label',hint);
+ for(const key of Object.keys(themeLabels)){
+  const button=$('theme-'+key);
+  button.classList.toggle('active',themeChoice===key);
+  button.setAttribute('aria-pressed',themeChoice===key);
+ }
+ redraw();
+}
+function chooseTheme(key){
+ themeChoice=key;save('theme',key);
+ syncAppearance(Date.now(),true);
+ openPanel(null);
+ $('themeButton').focus({preventScroll:true});
+}
+for(const key of Object.keys(themeLabels))$('theme-'+key).onclick=()=>chooseTheme(key);
+window.addEventListener('storage',e=>{
+ if(e.key==='rtcb.live.theme'||e.key===null){
+  themeChoice=storedTheme();syncAppearance(Date.now(),true);
+ }
+});
+// Zurich's UTC offset is a whole number of hours year-round, including on DST days.
+function scheduleAppearance(){
+ const now=Date.now();
+ syncAppearance(now);
+ setTimeout(scheduleAppearance,H-now%H);
+}
+
 function firstAfter(t){let l=0,r=points.length;while(l<r){let m=(l+r)>>1;if(points[m].t<t)l=m+1;else r=m}return l}
 const nearest=t=>{const n=firstAfter(t);return !n?points[0]:n===points.length||t-points[n-1].t<=points[n].t-t?points[n-1]:points[n]};
 const elapsed=ms=>{const m=Math.round(ms/60000);if(!m)return Math.round(ms/1000)+'s';return [m>=1440?Math.floor(m/1440)+'d':'',m%1440>=60?Math.floor(m%1440/60)+'h':'',m%60?m%60+'m':''].filter(Boolean).join(' ')};
@@ -1115,7 +1266,7 @@ function zoom(f,ratio=.5,baseSpan=duration,baseEnd=end){
  const span=clamp(baseSpan*f,15*60000,points.at(-1).t-points[0].t);
  setEnd(baseEnd+(span-baseSpan)*(1-ratio),span,true);hover=null;
 }
-const menuPairs=[['more','morePanel'],['typeButton','typeMenu'],['studyButton','studyMenu']];
+const menuPairs=[['themeButton','themeMenu'],['more','morePanel'],['typeButton','typeMenu'],['studyButton','studyMenu']];
 function openPanel(id){
  for(const [trigger,panel] of menuPairs){
   $(panel).hidden=panel!==id;
@@ -1160,7 +1311,7 @@ function updateSummary(rows,low,high){
  $('pin').style.width=(100*pos)+'%';put('position',!follow?'VIEW END':rows.length?Math.round(pos*100)+'%':'');
  $('spot').title=follow?'Current spot':'Last price of this view';
  put('span',selected||elapsed(duration));
- return color==='up'?green:color==='down'?red:'#ffffff';
+ return color==='up'?ink.green:color==='down'?ink.red:ink.neutral;
 }
 function barsFor(rows,ms,start,months=0,span=0){
  const bars=[];let prev,index,boundary=-Infinity;
@@ -1304,7 +1455,7 @@ function previewBar(bar,tick){
  return {...bar,c:tick.close,h:Math.max(bar.h,tick.high),l:Math.min(bar.l,tick.low)};
 }
 function drawRSI(studies,inspected,barX,X,left,right,divider,bottom,interval,label){
- const color='#ffdc49',top=divider+(bottom-divider<85?20:27);
+ const color=ink.rsi,top=divider+(bottom-divider<85?20:27);
  const Y=value=>top+(1-value/100)*(bottom-top-3);
  const xAt=bar=>mode==='line'?X(bar.closeTime):barX(bar);
  const value=(inspected||studies.at(-1))?.rsi;
@@ -1313,18 +1464,18 @@ function drawRSI(studies,inspected,barX,X,left,right,divider,bottom,interval,lab
  const waiting=!Number.isFinite(studies.at(-1)?.rsi);
  put('rsiReadout',title+' · '+(waiting?'Waiting for 15 closes':reading));
  ctx.save();
- stroke(left,divider,right+6,divider,'#333b48');
+ stroke(left,divider,right+6,divider,ink.divider);
  const textY=divider+(top-divider)/2;
- write(title,left+2,textY,'#b8c2d1');
- write(reading,left+ctx.measureText(title).width+12,textY,color);
- ctx.fillStyle='#ffdc490c';ctx.fillRect(left,Y(70),right-left,Y(30)-Y(70));
+ write(title,left+2,textY,ink.label);
+ write(reading,left+ctx.measureText(title).width+12,textY,ink.rsiText);
+ ctx.fillStyle=ink.band;ctx.fillRect(left,Y(70),right-left,Y(30)-Y(70));
  for(const level of [70,50,30]){
   ctx.setLineDash(level===50?[2,5]:[5,4]);
-  stroke(left,Y(level),right+6,Y(level),level===50?'#47432e':'#796b38');
-  if(level!==50||bottom-top>82)write(String(level),canvas.clientWidth-10,Y(level),grey,'right');
+  stroke(left,Y(level),right+6,Y(level),level===50?ink.mid:ink.limit);
+  if(level!==50||bottom-top>82)write(String(level),canvas.clientWidth-10,Y(level),ink.grey,'right');
  }
  ctx.setLineDash([]);
- if(waiting)write('Waiting for 15 closes',(left+right)/2,Y(50),'#e8dba2','center');
+ if(waiting)write('Waiting for 15 closes',(left+right)/2,Y(50),ink.waiting,'center');
  let prev;
  for(const bar of studies){
   if(!Number.isFinite(bar.rsi))continue;
@@ -1338,7 +1489,7 @@ function drawRSI(studies,inspected,barX,X,left,right,divider,bottom,interval,lab
  const focus=inspected||prev;
  if(Number.isFinite(focus?.rsi)){
   const x=xAt(focus),y=Y(focus.rsi);
-  dot(x,y,4.5,'#0a0e13');dot(x,y,3,color);
+  dot(x,y,4.5,ink.plot);dot(x,y,3,color);
  }
  ctx.restore();
 }
@@ -1384,7 +1535,7 @@ function paint(){
  const trace=updateSummary(rows,smooth?view.lo?.v:lo?.v,smooth?view.hi?.v:hi?.v);
  pulse.style.color=trace;
  $('tip').hidden=true;
- if(!lo){put('emaValue','');put('vwapValue','');pulse.hidden=true;geometry={left,wide,start,end};$('hint').hidden=true;put('rsiReadout','No observations in this window');write('No observations in this window',w/2,h/2,grey,'center');return}
+ if(!lo){put('emaValue','');put('vwapValue','');pulse.hidden=true;geometry={left,wide,start,end};$('hint').hidden=true;put('rsiReadout','No observations in this window');write('No observations in this window',w/2,h/2,ink.grey,'center');return}
  let chartHi=hi.v,chartLo=lo.v;
  if(mode==='heikin'){
   bars=studies.map(bar=>bar.ha);
@@ -1406,8 +1557,8 @@ function paint(){
  put('interval',(mode==='line'?'Line':(mode==='heikin'?'HA · ':'')+barLabel)+(smooth?' · SIM':''));
  const ystep=niceStep(Math.max(.0001,(high-low)/Math.max(2,Math.floor((bottom-top)/44))));
  for(let v=Math.ceil(low/ystep)*ystep;v<=high;v+=ystep){
- const y=Math.round(Y(v))+.5;stroke(left,y,right+6,y,'#202730');
- if(Math.abs(y-markerY)>21)write(fmt(v),w-9,y,grey,'right');
+ const y=Math.round(Y(v))+.5;stroke(left,y,right+6,y,ink.grid);
+ if(Math.abs(y-markerY)>21)write(fmt(v),w-9,y,ink.grey,'right');
  }
  const target=duration/Math.max(2,Math.floor(wide/(duration<=D?64:78)));
  const step=[2,3,5,10,15,20,30,45,60,120,180,240,360,720,1440,2880,4320,10080,20160,43200,86400,129600,172800,259200,525600].map(v=>v*60000).find(v=>v>=target*.91)||365*D;
@@ -1418,7 +1569,7 @@ function paint(){
  for(const [t,label] of ticks){
  const x=X(t),width=ctx.measureText(label).width,tx=clamp(x,width/2+7,right+8-width/2);
  if(prior+width/2+8>tx||label===lastLabel)continue;
- stroke(Math.round(x)+.5,top,Math.round(x)+.5,axisBottom,'#192028');write(label,tx,h-14,grey,'center');prior=tx+width/2;lastLabel=label;
+ stroke(Math.round(x)+.5,top,Math.round(x)+.5,axisBottom,ink.vertical);write(label,tx,h-14,ink.grey,'center');prior=tx+width/2;lastLabel=label;
  }
  ctx.save();ctx.beginPath();ctx.rect(left-4,top-3,wide+9,bottom-top+6);ctx.clip();
  ctx.setLineDash([3,4]);stroke(left,markerY,right+5,markerY,trace+'58');ctx.setLineDash([]);
@@ -1442,22 +1593,22 @@ function paint(){
  const width=clamp(interval/duration*wide*.72,1.4,mobile?13:17);
  for(const sourceBar of bars){
  const bar=mode==='candle'&&!smooth&&sourceBar===bars.at(-1)?previewBar(sourceBar,tick):sourceBar;
- const x=barX(bar),color=bar.c>bar.o?green:bar.c<bar.o?red:'#94a4b9';
+ const x=barX(bar),color=bar.c>bar.o?ink.green:bar.c<bar.o?ink.red:ink.flat;
  stroke(x,Y(bar.l),x,Y(bar.h),color,1.1);ctx.fillStyle=color;ctx.fillRect(x-width/2,Math.min(Y(bar.o),Y(bar.c)),width,Math.max(1.6,Math.abs(Y(bar.c)-Y(bar.o))));
  }
  }
- if(emaOn)drawOverlay('ema','#469fff',studies,X,Y,barX,interval);
- if(vwapOn)drawOverlay('vwap','#c39cff',studies,X,Y,barX,interval);
+ if(emaOn)drawOverlay('ema',ink.ema,studies,X,Y,barX,interval);
+ if(vwapOn)drawOverlay('vwap',ink.vwap,studies,X,Y,barX,interval);
  paintLines(geometry);
  ctx.restore();
  const mark=(p,dir)=>{
  const x=X(p.t),y=Y(p.v),yy=clamp(y+dir*16,top-1,bottom-3),tx=clamp(x,left+24,right-29);
  if(Math.abs(yy-markerY)<15&&tx>right-44)return;
- write(fmt(p.v,selected==='HIST'&&dir<0?2:4),tx,yy,'#b1bdcc','center');
+ write(fmt(p.v,selected==='HIST'&&dir<0?2:4),tx,yy,ink.extreme,'center');
  };
  if(hi.v-lo.v>.0004&&bottom>178){mark(smooth?view.hi:hi,-1);mark(smooth?view.lo:lo,1)}
  ctx.fillStyle=trace;ctx.beginPath();ctx.roundRect(right+10,markerY-10,w-right-14,20,4);ctx.fill();
- ctx.save();ctx.font='600 '+(mobile?'10':'12')+'px '+getComputedStyle(document.body).getPropertyValue('--mono');write(fmt(marker),right+(w-right)/2+3,markerY+.5,'#0c1016','center');ctx.restore();
+ ctx.save();ctx.font='600 '+(mobile?'10':'12')+'px '+getComputedStyle(document.body).getPropertyValue('--mono');write(fmt(marker),right+(w-right)/2+3,markerY+.5,ink.marker,'center');ctx.restore();
  const cursor=drawing?null:measuring?b||hover:hover;
  const inView=cursor&&cursor.t>=start&&cursor.t<=end;
  const bucket=inView?bucketAt(cursor.t,interval,months):null;
@@ -1475,7 +1626,7 @@ function paint(){
  if(measuring){
  put('hint',a?'Select end point':'Select start point');
  if(a&&cursor){
- const x1=X(a.t),x2=X(cursor.t),col=(cursor.v-a.v)*(cursor.t-a.t)>=0?green:red;
+ const x1=X(a.t),x2=X(cursor.t),col=(cursor.v-a.v)*(cursor.t-a.t)>=0?ink.green:ink.red;
  ctx.fillStyle=col+'16';ctx.fillRect(x1,top,x2-x1,bottom-top);
  stroke(x1,Y(a.v),x2,Y(cursor.v),col,1.4);
  const first=a.t<cursor.t?a:cursor,final=first===a?cursor:a;
@@ -1486,15 +1637,15 @@ function paint(){
  const inspected=!smooth&&tick&&!measuring&&cursor.t===last.t?tick.close:cursor.v;
  const ha=!measuring&&mode==='heikin'?bars.find(bar=>bar.t===bucket):null;
  const x=study&&!measuring&&mode!=='line'?barX(study):X(cursor.t),y=Y(ha?ha.c:inspected);
- ctx.setLineDash([3,3]);stroke(x,top,x,axisBottom,'#8f9fb7');stroke(left,y,right,y,'#627185');ctx.setLineDash([]);
- dot(x,y,5,'#0a0e13');dot(x,y,3.3,trace);
+ ctx.setLineDash([3,3]);stroke(x,top,x,axisBottom,ink.crossX);stroke(left,y,right,y,ink.crossY);ctx.setLineDash([]);
+ dot(x,y,5,ink.plot);dot(x,y,3.3,trace);
  if(!measuring){
  const tip=$('tip');tip.hidden=false;
  tip.innerHTML=(duration<=D?hm.format(cursor.t):fullDate.format(cursor.t))+'<br><b>LTN/USD &nbsp;'+fmt(inspected)+'</b>';
  if(ha)tip.innerHTML+='<br>HA close &nbsp;'+fmt(ha.c);
  if(emaOn)tip.innerHTML+='<br><span style="color:var(--ema)">EMA (20) &nbsp;'+fmt(study?.ema)+'</span>';
  if(vwapOn)tip.innerHTML+='<br><span style="color:var(--vwap)">VWAP '+(study?.proxy?'Tick ':'')+fmt(study?.vwap)+'</span>';
- if(rsiOn)tip.innerHTML+='<br><span style="color:#ffdc49">RSI (14) &nbsp;'+fmt(study?.rsi,2)+'</span>';
+ if(rsiOn)tip.innerHTML+='<br><span style="color:var(--rsi)">RSI (14) &nbsp;'+fmt(study?.rsi,2)+'</span>';
  tip.style.left=clamp(x+tip.offsetWidth+20>w?x-14-tip.offsetWidth:x+14,4,w-tip.offsetWidth-4)+'px';tip.style.top=clamp(y-tip.offsetHeight/2,4,Math.max(4,axisBottom-tip.offsetHeight))+'px';
  }
  }
@@ -1538,13 +1689,13 @@ function removeLine(){
 }
 function paintLines(g){
  ctx.save();ctx.beginPath();ctx.rect(g.left,g.top,g.wide,g.bottom-g.top);ctx.clip();
- const color='#63dcf4';
+ const color=ink.draw;
  function render([p,q],selected,preview){
   const x=g.X(p.t),y=g.Y(p.v),u=g.X(q.t),v=g.Y(q.v);
   ctx.setLineDash(preview?[5,4]:[]);
-  stroke(x,y,u,v,'#07131f9c',4);stroke(x,y,u,v,selected?'#eaffff':color,selected?2.4:1.8);
+  stroke(x,y,u,v,ink.edge,4);stroke(x,y,u,v,selected?ink.selected:color,selected?2.4:1.8);
   if(drawing)for(const [cx,cy] of [[x,y],[u,v]]){
-   dot(cx,cy,selected?5:3.5,color);dot(cx,cy,selected?3.1:2,'#0a0e13');
+   dot(cx,cy,selected?5:3.5,color);dot(cx,cy,selected?3.1:2,ink.plot);
   }
  }
  for(const [i,line] of trendLines.entries()){
@@ -1857,6 +2008,8 @@ async function fetchNews(){
  drawNews()
 }
 
+syncAppearance(Date.now(),true);
+scheduleAppearance();
 initCrosses();
 for(const p of read('imports',[]))if(safePoint(p))inputs.set(p.t,p);
 absorb(readData('suppliedWorkerHistory'));absorb(seed.points);rebuild();
