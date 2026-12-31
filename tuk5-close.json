@@ -1,32 +1,6 @@
 {
   "events": [
     {
-      "date": "2026-12-30",
-      "asof": 1798628447116,
-      "previousAsOf": 1798569898268,
-      "close": 1322.27,
-      "points": 6.27,
-      "pct": 0.48,
-      "mover": "Gronlandsbanken",
-      "move": 0.96,
-      "kind": "open",
-      "crossed": [],
-      "legacy": false
-    },
-    {
-      "date": "2026-12-30",
-      "asof": 1798653866758,
-      "previousAsOf": 1798569898268,
-      "close": 1304.67,
-      "points": -11.33,
-      "pct": -0.86,
-      "mover": "Savsan / LMX",
-      "move": -1.82,
-      "kind": "close",
-      "crossed": [],
-      "legacy": false
-    },
-    {
       "date": "2026-12-31",
       "asof": 1798715059049,
       "previousAsOf": 1798653866758,
@@ -36,6 +10,19 @@
       "mover": "Gronlandsbanken",
       "move": 1.7,
       "kind": "open",
+      "crossed": [],
+      "legacy": false
+    },
+    {
+      "date": "2026-12-31",
+      "asof": 1798743479126,
+      "previousAsOf": 1798653866758,
+      "close": 1295.11,
+      "points": -9.56,
+      "pct": -0.73,
+      "mover": "Greenland M&E Ltd.",
+      "move": -2.53,
+      "kind": "close",
       "crossed": [],
       "legacy": false
     }
