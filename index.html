@@ -945,101 +945,247 @@ function driftTick(force=false){
  if(follow&&!pointer&&!measuring&&(force||changed||!active||duration<=D))redraw();
 }
 const ladder={asks:[],bids:[]};
+const zurichDay=new Intl.DateTimeFormat('en-US',{timeZone:'Europe/Zurich',weekday:'short'});
+const dealClock=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Zurich',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+function isOTC(t){return ['Sat','Sun'].includes(zurichDay.format(t))}
+function showDeal(t,bank,side,price,size){
+ put('dealTime',dealClock.format(t));put('dealBank',bank);
+ put('dealPrice',fmt(price/10000));put('dealSize',fmt(size/100,2));
+ $('dealPrice').className=side===1?'up':'down';
+}
+
+// All sizes are in hundredths of USD 1M and prices in pips. The simulator
+// only reads the displayed price and never contributes data to the chart.
+const weekdayBook=(()=>{
+ // Number of small, medium and large market orders per shuffled block of 200.
+ const banks=[
+  ['GrønlandsBanken A/S',6,28,7],
+  ['Bankivik (Føroya)',33,1,0],
+  ['Deutsche Bank',18,2,4],
+  ['JPMorgan Chase NY',7,5,5],
+  ['State Street Bank Int.',10,4,0],
+  ['Nordea R.T.',10,3,0],
+  ['UBS CH',13,0,0],
+  ['Íslandsbanki',12,0,0],
+  ['Citibank UK',7,2,0],
+  ['Danske Bank',5,2,0],
+  ['HSBC UK',2,0,4],
+  ['Barclays UK',3,1,0],
+  ['BNP France (CIB)',2,1,0],
+  ['Goldman Sachs Int.',1,1,0],
+  ['Ziraat Bank (TR)',1,0,0]
+ ];
+ // Mean trade interval, ordinary spread range, depth multiplier, UBS/JPM tilt.
+ const sessions=[
+  {ms:6000,low:3,high:5,depth:.75,tilt:-2},
+  {ms:3000,low:2,high:3,depth:1,tilt:2},
+  {ms:1000,low:1,high:2,depth:1.2,tilt:0},
+  {ms:4000,low:2,high:3,depth:.9,tilt:-2}
+ ];
+ function sessionAt(now){
+  const hour=Number(dealClock.format(now).slice(0,2));
+  return sessions[hour<8||hour>=22?0:hour<14?1:hour<18?2:3];
+ }
+ const rand=n=>Math.floor(Math.random()*n);
+ const choose=a=>a[rand(a.length)];
+ const draw=a=>a.splice(rand(a.length),1)[0];
+ function profiles(session){
+  return [1,2,3].map(col=>banks.flatMap(([name,...counts])=>{
+   const tilt=col!==1?0:name==='UBS CH'?session.tilt:name==='JPMorgan Chase NY'?-session.tilt:0;
+   return Array(counts[col-1]+tilt).fill(name);
+  }));
+ }
+ // 35%, 30%, 25%, 9% and 1% in the five ticket bands. Sample round lots
+ // often, and allow non-round residual amounts within the same band.
+ const bands=[
+  [10,50,[10,20,25,30,40]],
+  [50,100,[50,50,50,60,75,80,90]],
+  [100,300,[100,100,125,150,150,200,200,250]],
+  [300,1000,[300,300,350,400,500,500,600,750,800]],
+  [1000,5001,[1000,1200,1500,2000,2500,3000,4000,5000]]
+ ];
+ function amount(band){
+  const [lo,hi,lots]=bands[band];
+  return Math.random()<.7?choose(lots):lo+rand(hi-lo);
+ }
+ function tickets(pools){
+  const [small,medium,large]=pools.map(pool=>pool.slice());
+  return bands.flatMap((_,i)=>Array.from({length:[70,60,50,18,2][i]},()=>
+   ({bank:draw(i<2?small:i===2?medium:large),band:i})));
+ }
+ function quote(s,thin=false){
+  const r=Math.random(),depth=s.session.depth*(1-.35*s.stress)*(thin ? .5 : 1);
+  const band=r<.16*depth?3:r<.43*depth?2:r<.35+.43*depth?1:0;
+  return {bank:choose(s.pools[band<2?0:band-1]),size:amount(band)};
+ }
+ function seedBook(now,spot,session){
+  const s={session,pools:profiles(session),orders:[],quoteDue:now,tradeDue:now,
+   burst:0,stamp:now,reference:spot,stress:0,spread:session.low,spreadDue:now,
+   asks:[],bids:[],impact:0,recover:0,missing:false};
+  for(const rows of [s.asks,s.bids])for(let i=0;i<5;i++)rows.push(quote(s));
+  return s;
+ }
+ function refresh(s,now){
+  // Quotes refresh independently, including between trades in quiet hours.
+  const rows=Math.random()<.5?s.asks:s.bids;
+  const i=rand(5),next=quote(s);
+  if(next.size===rows[i].size)next.size+=next.size%100===99?-1:1;
+  rows[i]=next;
+  s.quoteDue=now+(400+Math.random()*720)/s.session.depth;
+ }
+ function keepVisible(s){
+  const primary=banks[0][0];
+  if(s.asks.some(q=>q.bank===primary)||s.bids.some(q=>q.bank===primary)){
+   s.missing=false;return;
+  }
+  // Usually re-quote immediately, otherwise on the next active tick.
+  if(!s.missing&&Math.random()<.15){s.missing=true;return}
+  const rows=Math.random()<.5?s.asks:s.bids;
+  rows[rand(5)]={bank:primary,size:amount(Math.random()<.3?3:2)};
+  s.missing=false;
+ }
+ function prices(s,spot){
+  const spread=Math.min(8,s.spread+Math.round(3*s.stress)+s.impact);
+  const bid=Math.round(spot*10000-spread/2);
+  return {bid,ask:bid+spread};
+ }
+ function fill(s,side,size,best){
+  // Consume the best limit first, retaining any unfilled quantity. A sweep
+  // can extend beyond the five displayed levels. Report its weighted price.
+  const rows=side===1?s.asks:s.bids;
+  let left=size,cost=0,level=0;
+  while(left>0){
+   if(!rows.length)rows.push({bank:choose(s.pools[2]),size:amount(3)});
+   const row=rows[0],taken=Math.min(row.size,left);
+   cost+=taken*(best+side*level);
+   left-=taken;row.size-=taken;
+   if(!row.size){rows.shift();level++}
+  }
+  while(rows.length<5)rows.push(quote(s,size>=300));
+  return cost/size;
+ }
+ function trade(s,now,spot){
+  if(!s.orders.length)s.orders=tickets(s.pools);
+  const {bank,band}=draw(s.orders),size=amount(band);
+  const side=Math.random()<.5?1:-1,{ask,bid}=prices(s,spot);
+  const price=fill(s,side,size,side===1?ask:bid);
+  showDeal(now,bank,side,price,size);
+  if(size>=300){
+   s.impact=Math.max(s.impact,size>=1000?3:1);
+   s.recover=now+1000;
+  }
+ }
+ function gap(s){
+  // Short runs of 3–6 prints. Compensate in the ordinary intervals so
+  // the mean stays close to the session target when volatility is low.
+  const chance=35/s.session.ms+.08*s.stress;
+  if(s.burst){s.burst--;return 150}
+  if(Math.random()<chance)s.burst=2+rand(4);
+  const mean=s.session.ms/(1+1.5*s.stress);
+  return (mean+3.5*chance*(mean-150))*(.4+Math.random()*1.2);
+ }
+ let state;
+ function update(now,spot){
+  const session=sessionAt(now);
+  if(!state||now<state.stamp||now-state.stamp>5000)state=seedBook(now,spot,session);
+  const s=state;
+  if(s.session!==session){
+   s.session=session;s.pools=profiles(session);s.orders=[];
+   s.spreadDue=s.tradeDue=now;s.burst=0;
+  }
+  const elapsed=now-s.stamp;s.stamp=now;
+  const move=Math.abs(spot/s.reference-1);
+  s.stress=Math.max(s.stress*Math.exp(-elapsed/8000),clamp((move-.0003)/.0017,0,1));
+  s.reference+=(spot-s.reference)*(1-Math.exp(-elapsed/10000));
+  if(now>=s.spreadDue){
+   s.spread=session.low+rand(session.high-session.low+1);
+   s.spreadDue=now+1500+rand(4500);
+  }
+  if(s.impact&&now>=s.recover){s.impact--;s.recover=now+1000}
+  if(now-s.tradeDue>500)s.tradeDue=now;
+  while(now>=s.tradeDue){
+   trade(s,s.tradeDue,spot);
+   s.tradeDue+=gap(s);
+  }
+  if(now>=s.quoteDue)refresh(s,now);
+  keepVisible(s);
+  return {asks:s.asks,bids:s.bids,...prices(s,spot),next:s.tradeDue};
+ }
+ return {update,reset(){state=undefined}};
+})();
+
+// Weekend OTC retains its original random sequence, half sizes and timing.
 function nextSize(size,reset,randomValue){
- // Sizes in hundredths of a million. Preserve most orders between ticks.
  if(!size||reset)return 40+Math.floor(randomValue*451);
  return clamp(size+Math.round((randomValue-.5)*96+(265-size)*.025),40,490);
 }
-const zurichDay=new Intl.DateTimeFormat('en-US',{timeZone:'Europe/Zurich',weekday:'short'});
-const dealClock=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Zurich',hour:'2-digit',minute:'2-digit',second:'2-digit'});
-// Simulated weekday trades per 120-order cycle, in descending frequency.
-const weekdayBanks=[
- ['GrønlandsBanken A/S',24],
- ['Deutsche Bank',17],
- ['Bankivik (Føroya)',13],
- ['JPMorgan Chase NY',11],
- ['State Street Bank Int.',10],
- ['Nordea R.T.',9],
- ['UBS CH',8],
- ['Citibank UK',7],
- ['Danske Bank',6],
- ['HSBC UK',5],
- ['Barclays UK',4],
- ['BNP France (CIB)',3],
- ['Goldman Sachs Int.',2],
- ['Ziraat Bank (TR)',1]
-];
-const weekdayPool=weekdayBanks.flatMap(([name,count])=>Array(count).fill(name));
-const otcBanks=[['Gronlandsbanken OTC',60],['JPMorgan Chase OTC',40]];
-function isOTC(t){return ['Sat','Sun'].includes(zurichDay.format(t))}
-function pickBank(otc,roll,trade=false){
- if(!otc){
-  // Initial ladder entries do not consume the next cycle's trades.
-  if(!trade)return weekdayPool[Math.floor(roll*weekdayPool.length)];
-  if(!weekdayDraw.length)weekdayDraw=weekdayPool.slice();
-  return weekdayDraw.splice(Math.floor(roll*weekdayDraw.length),1)[0];
+const otcBank=()=>Math.random()<.6?'Gronlandsbanken OTC':'JPMorgan Chase OTC';
+let otcFlow;
+function weekendBook(now,mid){
+ if(!otcFlow)otcFlow={due:now,slot:0,rows:Array.from({length:10},()=>({bank:otcBank(),raw:0}))};
+ const s=otcFlow;
+ let slot=-1;
+ if(now>=s.due){
+  s.due=now+1500+Math.random()*1500;
+  slot=s.slot++*3%10;s.rows[slot].bank=otcBank();
  }
- let left=roll*100;
- for(const [name,weight] of otcBanks){left-=weight;if(left<0)return name}
- return otcBanks.at(-1)[0];
+ for(const offset of [0,5]){
+  const replace=Math.floor(Math.random()*5);
+  for(let j=0;j<5;j++){
+   const r=s.rows[j+offset];
+   r.raw=nextSize(r.raw,j===replace,Math.random());
+   r.size=Math.round(r.raw/2);
+   if(j+offset===slot){
+    const side=offset===0?1:-1;
+    showDeal(now,r.bank,side,mid+side*(j+1),Math.max(1,Math.round(r.size*(.15+Math.random()*.75))));
+   }
+  }
+ }
+ return {asks:s.rows.slice(0,5),bids:s.rows.slice(5),ask:mid+1,bid:mid-1};
 }
-function liquidity(raw,otc){return otc?Math.round(raw/2):raw}
-let bookOTC,dealDue=0,dealSlot=0,bankSlots=[],weekdayDraw=[],sizeDue=0;
-function resetBankFlow(now,otc){
- bookOTC=otc;dealDue=now;dealSlot=0;sizeDue=now;
- bankSlots=Array.from({length:10},()=>pickBank(otc,Math.random()));
- put('bookSession',otc?'OTC · USD · Size $M':'USD · Size $M');
-}
-function bankFlow(now,otc){
- if(otc!==bookOTC)resetBankFlow(now,otc);
- if(now<dealDue)return -1;
- // Allow for the next 250 ms display tick in the weekday timing budget.
- dealDue=now+(otc?1500+Math.random()*1500:2000+Math.random()*1250);
- const slot=dealSlot++*3%10;
- bankSlots[slot]=pickBank(otc,Math.random(),true);
- return slot;
-}
+let burstTimer;
 function book(active){
  const mid=Math.round(displayedPrice*10000);
  if(!mid)return;
- const levels=5,now=Date.now(),otc=isOTC(now),trade=active?bankFlow(now,otc):-1;
- const refreshSizes=otc||trade!==-1||now>=sizeDue;
- if(active&&!otc&&refreshSizes)sizeDue=now+500;
- if(!active){for(const id of ['dealTime','dealBank','dealPrice','dealSize'])put(id,'—');bookOTC=undefined}
+ const now=Date.now(),otc=isOTC(now);
+ if(!active||otc)weekdayBook.reset();
+ if(!active||!otc)otcFlow=undefined;
+ const view=active?(otc?weekendBook(now,mid):weekdayBook.update(now,displayedPrice)):{ask:mid+1,bid:mid-1};
+ // The normal spot tick is 250 ms. Show intermediate prints in fast runs
+ // without changing the spot feed or replaying trades from a hidden tab.
+ clearTimeout(burstTimer);
+ if(active&&!otc&&view.next-now<250){
+  burstTimer=setTimeout(()=>{
+   if(!document.hidden&&!isOTC(Date.now()))book(connected()||!onlineQuote);
+  },Math.ceil(view.next-now));
+ }
+ put('bookSession',otc?'OTC · USD · Size $M':'USD · Size $M');
+ if(!active)for(const id of ['dealTime','dealBank','dealPrice','dealSize'])put(id,'—');
  let maxTotal=1;
- for(const [id,side] of [['asks',1],['bids',-1]]){
+ for(const [id,side,best] of [['asks',1,view.ask],['bids',-1,view.bid]]){
   const node=$(id),rows=ladder[id];
   if(!rows.length){
-   node.innerHTML='<div class="bookrow"><span></span><span></span><span></span><span></span></div>'.repeat(levels);
-   for(let j=0;j<levels;j++)rows.push({el:node.children[side===1?levels-j-1:j],size:0,total:0});
+   node.innerHTML='<div class="bookrow"><span></span><span></span><span></span><span></span></div>'.repeat(5);
+   for(let j=0;j<5;j++)rows.push({el:node.children[side===1?4-j:j],total:0});
   }
   let total=0;
-  const replace=refreshSizes?Math.floor(Math.random()*levels):-1;
   for(const [j,r] of rows.entries()){
-   const px=fmt((mid+side*(j+1))/10000);
-   if(r.el.children[0].textContent!==px)r.el.children[0].textContent=px;
+   const cells=r.el.children,px=fmt((best+side*j)/10000);
+   if(cells[0].textContent!==px)cells[0].textContent=px;
    if(!active){
-    r.el.children[3].textContent=r.el.children[1].textContent=r.el.children[2].textContent='—';
-    r.el.style.setProperty('--depth',0);
-    continue;
+    cells[3].textContent=cells[1].textContent=cells[2].textContent='—';
+    r.el.style.setProperty('--depth',0);continue;
    }
-   if(refreshSizes)r.size=nextSize(r.size,j===replace,Math.random());
-   const size=liquidity(r.size,otc),slot=j+(side===1?0:levels);
-   const name=bankSlots[slot];
-   if(r.el.children[3].textContent!==name)r.el.children[3].textContent=name;
-   if(slot===trade){
-    put('dealTime',dealClock.format(now));put('dealBank',name);put('dealPrice',px);
-    $('dealPrice').className=side===1?'up':'down';
-    put('dealSize',fmt(Math.max(1,Math.round(size*(.15+Math.random()*.75)))/100,2));
-   }
+   const {bank,size}=view[id][j];
+   if(cells[3].textContent!==bank)cells[3].textContent=bank;
    r.total=total+=size;
-   r.el.children[1].textContent=fmt(size/100,2);
-   r.el.children[2].textContent=fmt(r.total/100,2);
+   cells[1].textContent=fmt(size/100,2);cells[2].textContent=fmt(r.total/100,2);
   }
   maxTotal=Math.max(maxTotal,total);
  }
  if(active)for(const rows of Object.values(ladder))for(const r of rows)r.el.style.setProperty('--depth',(r.total/maxTotal).toFixed(4));
- put('spread','0.0002');put('mid','MID '+fmt(mid/10000));
+ const spread=view.ask-view.bid;
+ put('spread',fmt(spread/10000));put('mid','MID '+fmt((view.ask+view.bid)/20000,spread%2?5:4));
 }
 function drawBasket(){
  const rows=$('rows');
@@ -1939,7 +2085,7 @@ function archive(){
  modal('Data & archive','<p>RTCB LIVE · '+Intl.DateTimeFormat().resolvedOptions().timeZone+'</p>'+row('Worker observations',recorded.size.toLocaleString('en-US'))+row('Local samples',samples.size)+row('Last archive sync',lastArchiveSync?fullDate.format(lastArchiveSync):'—')+row('Gaps over 11 minutes',issues.length)+issues.slice(-3).map(([a,b])=>row(dayMonth.format(a)+' '+hm.format(a)+' → '+hm.format(b),elapsed(b-a))).join('')+
  '<p style="margin-top:14px">Jan 2013 – Aug 2024 · 140 supplied monthly rates at midnight in Zürich on the first of each month. Hourly values between them are modeled. The pre-Worker series from Aug 2024 includes simulated and estimated prices. Candles use the previous close as the open when contiguous.</p>'+
  '<p>Heikin Ashi smooths the candles. The price marker and measurements still use LTN/USD. RSI uses Wilder’s 14-period smoothing on the underlying interval closes in all three views. It excludes simulated ticks between quotes. The interval adjusts with zoom and chart width. The dashed guides mark 30 and 70. EMA (20) uses the same closes and starts at the first 20-bar mean.</p><p>VWAP resets at midnight in Zurich for intraday bars, monthly for daily and multi-day bars, and yearly from 28-day bars. With complete trade volume it weights each price by its volume. VWAP Tick is an estimate using each interval’s typical price weighted by the number of recorded quotes. Sampling frequency affects this estimate. Simulated order sizes are excluded. CSV and JSON imports support an optional volume field per observation.</p>'+
- '<p>Bank assignments, trades, order sizes and small spot movements are simulated. Bank names do not indicate actual participation. Weekend OTC mode uses Zurich time and halves displayed quantities. In 15M, dots mark recorded quotes. Only the current quote has simulated ticks (SIM), discarded on the next quote or reload. In 15M line mode, straight lines connect recorded quotes up to 5 min 30 s apart. No intermediate prices are recorded. Longer gaps are left blank. Measurements use recorded prices. Press L to draw multiple trend lines. Drag or click two points. Hold Shift for a horizontal line. Select a line to move it, drag either endpoint or press Delete. Undo with Ctrl/⌘ Z. Done returns to panning. Lines stay in this browser. Alerts use the underlying quotes. The New York session follows the feed. Cross rates use market or reference prices.</p><button id="export" class="primary">Export history · JSON</button><button id="import">Import history</button><input id="file" type="file" accept=".json,.csv" hidden><button id="copy">Save terminal · HTML</button><p id="importState"></p>');
+ '<p>Bank assignments, trades, order sizes and small spot movements are simulated. Bank names do not indicate actual participation. On weekdays, quote sizes, spreads and trading activity follow Zurich hours and simulated market conditions. Last trade shows the initiating bank, average execution price and total USD size across filled levels. Weekend OTC mode uses Zurich time and halves displayed quantities. In 15M, dots mark recorded quotes. Only the current quote has simulated ticks (SIM), discarded on the next quote or reload. In 15M line mode, straight lines connect recorded quotes up to 5 min 30 s apart. No intermediate prices are recorded. Longer gaps are left blank. Measurements use recorded prices. Press L to draw multiple trend lines. Drag or click two points. Hold Shift for a horizontal line. Select a line to move it, drag either endpoint or press Delete. Undo with Ctrl/⌘ Z. Done returns to panning. Lines stay in this browser. Alerts use the underlying quotes. The New York session follows the feed. Cross rates use market or reference prices.</p><button id="export" class="primary">Export history · JSON</button><button id="import">Import history</button><input id="file" type="file" accept=".json,.csv" hidden><button id="copy">Save terminal · HTML</button><p id="importState"></p>');
  $('export').onclick=()=>download('ltn-usd-history.json',JSON.stringify({version:3,monthly:monthlyAnchors.map(([t,v])=>({t,v})),monthlyZone:'Europe/Zurich',points:history,samples:[...samples.values()],estimates:readData('suppliedGapHistory')}));
  $('copy').onclick=async()=>{try{const r=await fetch(location.href);if(!r.ok)throw Error();download('LTN-USD.html',await r.text())}catch{put('importState','Use Save Page in your browser.')}};
  $('import').onclick=()=>$('file').click();$('file').onchange=async e=>{
