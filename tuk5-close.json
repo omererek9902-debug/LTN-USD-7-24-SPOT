@@ -25,6 +25,19 @@
       "kind": "close",
       "crossed": [],
       "legacy": false
+    },
+    {
+      "date": "2027-01-01",
+      "asof": 1798801542828,
+      "previousAsOf": 1798743479126,
+      "close": 1296.06,
+      "points": 0.95,
+      "pct": 0.07,
+      "mover": "Nunaoil",
+      "move": -2.67,
+      "kind": "open",
+      "crossed": [],
+      "legacy": false
     }
   ]
 }
