@@ -1,32 +1,6 @@
 {
   "events": [
     {
-      "date": "2026-12-31",
-      "asof": 1798715059049,
-      "previousAsOf": 1798653866758,
-      "close": 1315.36,
-      "points": 10.69,
-      "pct": 0.82,
-      "mover": "Gronlandsbanken",
-      "move": 1.7,
-      "kind": "open",
-      "crossed": [],
-      "legacy": false
-    },
-    {
-      "date": "2026-12-31",
-      "asof": 1798743479126,
-      "previousAsOf": 1798653866758,
-      "close": 1295.11,
-      "points": -9.56,
-      "pct": -0.73,
-      "mover": "Greenland M&E Ltd.",
-      "move": -2.53,
-      "kind": "close",
-      "crossed": [],
-      "legacy": false
-    },
-    {
       "date": "2027-01-01",
       "asof": 1798801542828,
       "previousAsOf": 1798743479126,
@@ -36,6 +10,19 @@
       "mover": "Nunaoil",
       "move": -2.67,
       "kind": "open",
+      "crossed": [],
+      "legacy": false
+    },
+    {
+      "date": "2027-01-01",
+      "asof": 1798826402089,
+      "previousAsOf": 1798743479126,
+      "close": 1295.67,
+      "points": 0.56,
+      "pct": 0.04,
+      "mover": "Nunaoil",
+      "move": -2.47,
+      "kind": "close",
       "crossed": [],
       "legacy": false
     }
